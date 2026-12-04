@@ -494,34 +494,61 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 		chunk.Reset()
 		return nil
 	}
+	// add puts one record's text into the chunks. A record that spans
+	// chunks names each piece's byte range, the offsets history reads take,
+	// so the writer can tell what it has seen and cite it.
+	add := func(label, content string) error {
+		hdr := "\n[" + label + "] "
+		if len(hdr)+utf8.UTFMax > chunkSize {
+			content = hdr + content
+			hdr = "\n[continued record] "
+			label = ""
+		}
+		for offset := 0; ; {
+			if chunk.Len()+len(hdr)+4 >= chunkSize {
+				if err := flush(false); err != nil {
+					return err
+				}
+			}
+			rest := content[offset:]
+			head := hdr
+			if label != "" && (offset > 0 || len(hdr)+len(rest) > chunkSize-chunk.Len()) {
+				// The widest range header bounds the room for the piece.
+				if widest := pieceHeader(label, len(content), len(content), len(content)); len(widest)+utf8.UTFMax < chunkSize {
+					if chunk.Len() > 0 && chunk.Len()+len(widest)+utf8.UTFMax >= chunkSize {
+						if err := flush(false); err != nil {
+							return err
+						}
+					}
+					head = widest
+				}
+			}
+			n := splitPoint(rest, chunkSize-chunk.Len()-len(head))
+			if head != hdr {
+				head = pieceHeader(label, offset, offset+n, len(content))
+			}
+			chunk.WriteString(head)
+			chunk.WriteString(rest[:n])
+			offset += n
+			if offset == len(content) {
+				return nil
+			}
+			if err := flush(false); err != nil {
+				return err
+			}
+		}
+	}
 	for i := begin; i < end; i++ {
 		if raw[i].Role == "system" || raw[i].Role == "developer" || refs[i].Pin != nil {
 			continue
 		}
 		for _, r := range Records(raw[i], refs[i].Source, i) {
-			hdr := fmt.Sprintf("\n[%s %s %s] ", r.Ref, r.Kind, r.Tool)
-			content := r.Text
+			label := fmt.Sprintf("%s %s %s", r.Ref, r.Kind, r.Tool)
+			if err := add(label, r.Text); err != nil {
+				return "", err
+			}
 			if r.Capture != "" {
-				content += "\n" + r.Capture
-			}
-			if len(hdr)+utf8.UTFMax > chunkSize {
-				content = hdr + content
-				hdr = "\n[continued record] "
-			}
-			for {
-				if chunk.Len()+len(hdr)+4 >= chunkSize {
-					if err := flush(false); err != nil {
-						return "", err
-					}
-				}
-				chunk.WriteString(hdr)
-				n := mcp.TextBoundary(content, min(len(content), chunkSize-chunk.Len()))
-				chunk.WriteString(content[:n])
-				content = content[n:]
-				if len(content) == 0 {
-					break
-				}
-				if err := flush(false); err != nil {
+				if err := add(label+" capture note", r.Capture); err != nil {
 					return "", err
 				}
 			}
@@ -534,6 +561,31 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 		previous = "Earlier exchanges contain no visible text."
 	}
 	return previous, nil
+}
+
+// pieceHeader labels the bytes from start to end of a record's total that
+// one chunk holds.
+func pieceHeader(label string, start, end, total int) string {
+	return fmt.Sprintf("\n[%s bytes %d-%d of %d] ", label, start, end, total)
+}
+
+// splitPoint is where a piece of text that may take room bytes ends: after
+// the last newline in the final quarter of the room, else after the last
+// space or tab there, else at the last whole character, so a fact is not
+// cut inside a word. Text that fits is taken whole.
+func splitPoint(text string, room int) int {
+	n := mcp.TextBoundary(text, min(len(text), room))
+	if n == len(text) || n == 0 {
+		return n
+	}
+	floor := n - n/4
+	if i := strings.LastIndexByte(text[floor:n], '\n'); i >= 0 {
+		return floor + i + 1
+	}
+	if i := strings.LastIndexAny(text[floor:n], " \t"); i >= 0 {
+		return floor + i + 1
+	}
+	return n
 }
 
 // shortTail retains literal, attributable evidence from the latest completed exchange.

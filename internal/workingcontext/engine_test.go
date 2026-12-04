@@ -6,12 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"lmtools/internal/contextcfg"
 	"lmtools/internal/core"
 	"lmtools/internal/mcp"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -55,6 +58,82 @@ func TestCheckpointAndSizingAdvanceOverRawCommandBytes(t *testing.T) {
 		if got := mcp.TextBoundary("a🌱z", cut); got != 1 {
 			t.Fatalf("split a valid rune at byte %d (cut %d)", got, cut)
 		}
+	}
+}
+
+// A record longer than a chunk is cut between words, and each piece's header
+// names the bytes it holds, so the pieces join into the record with no gap.
+func TestCheckpointCutsLongRecordsBetweenWordsAndNamesTheirRanges(t *testing.T) {
+	var text strings.Builder
+	for i := 0; text.Len() < 6000; i++ {
+		fmt.Fprintf(&text, "the code word for station %d is WORD-%03d.", i, i)
+		if i%5 == 4 {
+			text.WriteString("\n")
+		} else {
+			text.WriteString(" ")
+		}
+	}
+	record := text.String()
+	raw := []core.TypedMessage{core.NewTextMessage("user", record)}
+	refs := MemoryRefs(raw)
+	e := testEngine(contextcfg.Handoff)
+	e.Binding.Window = 2048
+	header := regexp.MustCompile(`\n\[` + regexp.QuoteMeta(refs[0].Source) + `\.0 user  bytes (\d+)-(\d+) of (\d+)\] `)
+	var joined strings.Builder
+	pieces := 0
+	e.Write = func(_ context.Context, _, source string) (string, error) {
+		_, data, _ := strings.Cut(source, "\n\nOriginal records:\n")
+		m := header.FindStringSubmatchIndex(data)
+		if m == nil || m[0] != 0 {
+			t.Fatalf("piece does not start with a range header: %q", data[:min(len(data), 120)])
+		}
+		start, _ := strconv.Atoi(data[m[2]:m[3]])
+		end, _ := strconv.Atoi(data[m[4]:m[5]])
+		total, _ := strconv.Atoi(data[m[6]:m[7]])
+		piece := data[m[1]:]
+		if start != joined.Len() || end != start+len(piece) || total != len(record) {
+			t.Fatalf("piece %d names bytes %d-%d of %d, want %d-%d of %d", pieces, start, end, total, joined.Len(), joined.Len()+len(piece), len(record))
+		}
+		if end < total && !strings.HasSuffix(piece, " ") && !strings.HasSuffix(piece, "\n") {
+			t.Fatalf("piece %d ends inside a word: %q", pieces, piece[max(0, len(piece)-40):])
+		}
+		joined.WriteString(piece)
+		pieces++
+		return "progress", nil
+	}
+	if _, err := e.summarize(context.Background(), "", raw, refs, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	if pieces < 2 || joined.String() != record {
+		t.Fatalf("%d pieces joined into %d of %d bytes", pieces, joined.Len(), len(record))
+	}
+}
+
+// A record that fits in the chunk keeps the short header, and a capture note
+// follows its record under a header of its own.
+func TestCheckpointKeepsShortHeadersForWholeRecords(t *testing.T) {
+	raw := []core.TypedMessage{
+		core.NewTextMessage("user", "short question"),
+		{Role: "user", Blocks: []core.Block{
+			core.ToolResultBlock{ToolUseID: "call", Name: "universal_command", Content: "short output"},
+			core.TextBlock{Text: "Note: Output for tool 'universal_command' was truncated."},
+		}},
+	}
+	refs := MemoryRefs(raw)
+	e := testEngine(contextcfg.Handoff)
+	var sources []string
+	e.Write = func(_ context.Context, _, source string) (string, error) {
+		sources = append(sources, source)
+		return "progress", nil
+	}
+	if _, err := e.summarize(context.Background(), "", raw, refs, 0, len(raw)); err != nil {
+		t.Fatal(err)
+	}
+	want := "\n[" + refs[0].Source + ".0 user ] short question" +
+		"\n[" + refs[1].Source + ".0 result universal_command] short output" +
+		"\n[" + refs[1].Source + ".0 result universal_command capture note] Note: Output for tool 'universal_command' was truncated."
+	if len(sources) != 1 || !strings.Contains(sources[0], want) {
+		t.Fatalf("writer sources = %q, want them to contain %q", sources, want)
 	}
 }
 
