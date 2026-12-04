@@ -70,8 +70,13 @@ func TextBoundary(s string, at int) int {
 
 // SliceText returns UTF-8 text and the next byte offset, or zero at EOF.
 func SliceText(text string, offset, limit, maximum int) (string, int, error) {
-	if offset < 0 || offset > len(text) || limit < 0 || TextBoundary(text, offset) != offset {
-		return "", 0, errors.New("invalid text offset or limit")
+	switch {
+	case offset < 0 || limit < 0:
+		return "", 0, errors.New("offset and limit must not be negative")
+	case offset > len(text):
+		return "", 0, fmt.Errorf("offset %d is past the end of the %d byte text", offset, len(text))
+	case TextBoundary(text, offset) != offset:
+		return "", 0, fmt.Errorf("offset %d is inside a character; use an offset a read returned", offset)
 	}
 	if limit == 0 {
 		limit = maximum

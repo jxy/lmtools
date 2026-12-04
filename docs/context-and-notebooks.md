@@ -18,7 +18,7 @@ can also include `_` and `-`.
 | `list` | Page through note IDs, titles, summaries, and revisions with `offset` and `limit`. |
 | `search` | Supply a word query and page through matching headers. |
 | `read` | Supply an ID. For later pages, pass the returned revision and byte offset. |
-| `put` | Send a complete note with `id`, `title`, `summary`, `body`, `sources`, and `expected_revision`. Use `"new"` to create it or the revision you read to replace it. |
+| `put` | Send a complete note with `id`, `title`, `summary`, `body`, `sources`, and `expected_revision`. The body is the text under `## Note`; a note copied whole from a read, or its title and summary, is reduced to that text. Use `"new"` to create it or the revision you read to replace it. |
 
 You can edit a note with a text editor. Save this example as `build-output.md`,
 including the blank lines separating the title, summary, and sections.

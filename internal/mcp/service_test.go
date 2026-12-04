@@ -53,10 +53,17 @@ func TestTextPaging(t *testing.T) {
 	if err != nil || part != "明b" || next != 0 {
 		t.Fatal(part, next, err)
 	}
-	for _, offset := range []int{-1, 2, 20} {
-		if _, _, err := SliceText(body, offset, 8, 8); err == nil {
-			t.Fatal(offset)
+	for offset, want := range map[int]string{
+		-1: "must not be negative",
+		2:  "offset 2 is inside a character",
+		20: "offset 20 is past the end of the 5 byte text",
+	} {
+		if _, _, err := SliceText(body, offset, 8, 8); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("offset %d: error = %v, want %q", offset, err, want)
 		}
+	}
+	if _, _, err := SliceText(body, 0, -1, 8); err == nil || !strings.Contains(err.Error(), "must not be negative") {
+		t.Fatalf("negative limit: error = %v", err)
 	}
 }
 

@@ -350,7 +350,7 @@ func TestNoteLifecycleAndConcurrency(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			success++
-		} else if !strings.Contains(err.Error(), "changed") {
+		} else if !strings.Contains(err.Error(), "is not at revision "+first.Revision) {
 			t.Fatal(err)
 		}
 	}
@@ -361,8 +361,90 @@ func TestNoteLifecycleAndConcurrency(t *testing.T) {
 	if err != nil || h.Revision == first.Revision || !strings.Contains(body, "correction") {
 		t.Fatalf("%v %q %v", h, body, err)
 	}
-	if _, err := s.CallTool(context.Background(), "read", json.RawMessage(`{"id":"release","revision":"stale","offset":2}`)); err == nil {
-		t.Fatal("read accepted a replaced revision")
+	if _, err := s.CallTool(context.Background(), "read", json.RawMessage(`{"id":"release","revision":"stale","offset":2}`)); err == nil || !strings.Contains(err.Error(), `"stale" is not a note revision`) {
+		t.Fatalf("read with a malformed revision: error = %v", err)
+	}
+	args := fmt.Sprintf(`{"id":"release","revision":%q,"offset":2}`, first.Revision)
+	_, err = s.CallTool(context.Background(), "read", json.RawMessage(args))
+	if err == nil || !strings.Contains(err.Error(), "is not at revision "+first.Revision+"; read it again from offset 0 without a revision") {
+		t.Fatalf("read with a replaced revision: error = %v", err)
+	}
+	if strings.Contains(err.Error(), h.Revision) {
+		t.Fatalf("a refused read names the current revision, which would let a partial read continue across versions: %v", err)
+	}
+}
+
+// A refused put says why: a missing note, an existing one, a value that is
+// no revision, or a revision the note is not at.
+func TestPutMismatchSaysWhy(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	missing := edit("missing")
+	missing.Expected = strings.Repeat("a", 64)
+	if _, err := s.Put(missing); err == nil || !strings.Contains(err.Error(), `does not exist; create it with expected_revision "new"`) {
+		t.Fatalf("put to a missing note: error = %v", err)
+	}
+	if _, err := s.Put(edit("release")); err != nil {
+		t.Fatal(err)
+	}
+	for expected, want := range map[string]string{
+		"new":                    "exists; read it and use its revision",
+		"98490c1e930a478bd49a2b": "is not a note revision",
+		strings.Repeat("b", 64):  "is not at revision " + strings.Repeat("b", 64),
+	} {
+		x := edit("release")
+		x.Body = "a replacement"
+		x.Expected = expected
+		if _, err := s.Put(x); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected_revision %q: error = %v, want %q", expected, err, want)
+		}
+	}
+}
+
+// A body copied from a read starts with the title and summary the file
+// already has. The copy is dropped; a body with other text is kept whole.
+func TestPutDropsACopiedTitleAndSummary(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	copied := edit("copied")
+	copied.Body = "# Build\n\nUse for release builds.\n\nUse platform 明."
+	if _, err := s.Put(copied); err != nil {
+		t.Fatal(err)
+	}
+	_, text, err := s.Read("copied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(text, "# Build") != 1 || !strings.Contains(text, "## Note\nUse platform 明.\n") {
+		t.Fatalf("note = %q, want the title once and the body after the Note heading", text)
+	}
+	if again, err := s.Put(copied); err != nil {
+		t.Fatalf("repeating the same put: %v %v", again, err)
+	}
+	h, file, err := s.Read("copied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := edit("copied")
+	whole.Body = file
+	whole.Sources = []string{"message2.0"}
+	whole.Expected = h.Revision
+	if _, err := s.Put(whole); err != nil {
+		t.Fatal(err)
+	}
+	if _, text, err := s.Read("copied"); err != nil || strings.Count(text, "## Note") != 1 || strings.Count(text, "## Sources") != 1 || strings.Contains(text, "message1.0") || !strings.Contains(text, "## Note\nUse platform 明.\n") {
+		t.Fatalf("a whole note copied into body = %q %v, want one Note and Sources section with the edit's sources", text, err)
+	}
+	kept := edit("kept")
+	kept.Body = "# Release steps\n\nUse platform 明."
+	if _, err := s.Put(kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, text, err := s.Read("kept"); err != nil || !strings.Contains(text, "## Note\n# Release steps\n") {
+		t.Fatalf("note = %q %v, want a different heading kept", text, err)
+	}
+	only := edit("only")
+	only.Body = "# Build\n\nUse for release builds."
+	if _, err := s.Put(only); err == nil || !strings.Contains(err.Error(), "a body beyond the title and summary") {
+		t.Fatalf("a body that only repeats the title and summary: error = %v", err)
 	}
 }
 

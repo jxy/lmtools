@@ -21,13 +21,39 @@ var definitions = func() []mcp.Tool {
 		mcp.ObjectTool("list", "List a page of note IDs, titles, summaries and revisions.", map[string]any{"offset": num, "limit": num}),
 		mcp.ObjectTool("search", "Search note titles and bodies by words. Returns a page of matching note headers.", map[string]any{"query": text, "offset": num, "limit": num}, "query"),
 		mcp.ObjectTool("read", "Read a note by ID. Offset and length are UTF-8 bytes. Supply revision when continuing a partial read.", map[string]any{"id": text, "offset": num, "length": num, "revision": text}, "id"),
-		mcp.ObjectTool("put", "Create or replace one complete note. Use expected_revision 'new' to create, otherwise use the current revision. Include original source references and retain applicable corrections.", map[string]any{"id": text, "title": text, "summary": text, "body": text, "sources": map[string]any{"type": "array", "items": text}, "expected_revision": text}, "id", "title", "summary", "body", "sources", "expected_revision"),
+		mcp.ObjectTool("put", "Create or replace one complete note. The body is the text under the Note heading; the server writes the title, summary and Sources sections from the other fields. Use expected_revision 'new' to create, otherwise use the current revision. Include original source references and retain applicable corrections.", map[string]any{"id": text, "title": text, "summary": text, "body": text, "sources": map[string]any{"type": "array", "items": text}, "expected_revision": text}, "id", "title", "summary", "body", "sources", "expected_revision"),
 	}
 }()
 
 func (s Store) Definitions() []mcp.Tool { return definitions }
 
 const maxReadBytes = 8192
+
+// isRevision reports whether s has the form of a note revision, the
+// SHA-256 of the note's file in lowercase hexadecimal.
+func isRevision(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// readMismatch explains a read refused because the revision it continues
+// is not the note's. A model that copies a revision wrongly gets the same
+// refusal as one whose note was replaced, so say which it can be. The
+// current revision is left out: continuing a partial read with it would
+// join pages of two versions of the note.
+func readMismatch(id, supplied string) error {
+	if !isRevision(supplied) {
+		return fmt.Errorf("%q is not a note revision (64 lowercase hexadecimal digits); read note %q again from offset 0 without a revision", supplied, id)
+	}
+	return fmt.Errorf("note %q is not at revision %s; read it again from offset 0 without a revision", id, supplied)
+}
 
 type notePage struct {
 	Header
@@ -53,7 +79,7 @@ func (s Store) repairPage(ctx context.Context, id, revision string, offset, leng
 		return p, err
 	}
 	if revision != "" && revision != digest {
-		return p, fmt.Errorf("note %q changed; restart the read", id)
+		return p, readMismatch(id, revision)
 	}
 	p.Revision = digest
 	n := mcp.TextBoundary(string(data), min(length, len(data)))
@@ -102,7 +128,7 @@ func (s Store) CallTool(ctx context.Context, name string, args json.RawMessage) 
 			return nil, err
 		}
 		if p.Revision != "" && p.Revision != h.Revision {
-			return nil, fmt.Errorf("note %q changed; restart the read", p.ID)
+			return nil, readMismatch(p.ID, p.Revision)
 		}
 		body, next, err := mcp.SliceText(text, p.Offset, p.Length, maxReadBytes)
 		if err != nil {

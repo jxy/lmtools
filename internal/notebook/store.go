@@ -62,15 +62,55 @@ func oneLine(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= limit && utf8.ValidString(s) && !strings.ContainsAny(s, "\r\n\x00")
 }
 
-func (e Edit) markdown() (string, error) {
-	if !validID.MatchString(e.ID) || !oneLine(e.Title, 160) || !oneLine(e.Summary, 400) || strings.TrimSpace(e.Body) == "" || len(e.Sources) == 0 || len(e.Sources) > 64 || e.Expected == "" {
-		return "", errors.New("put requires a valid note id, title (160 bytes), summary (400 bytes), body, 1–64 sources and expected_revision")
+// putMismatch explains a put refused because expected_revision is not the
+// note's revision. It names no current revision, so a writer reads the note
+// and keeps its changes before replacing it.
+func putMismatch(id, expected, current string) error {
+	switch {
+	case current == "new":
+		return fmt.Errorf("note %q does not exist; create it with expected_revision \"new\"", id)
+	case expected == "new":
+		return fmt.Errorf("note %q exists; read it and use its revision to replace it", id)
+	case !isRevision(expected):
+		return fmt.Errorf("expected_revision %q is not a note revision (64 lowercase hexadecimal digits); read note %q for its current revision", expected, id)
 	}
-	if !utf8.ValidString(e.Body) || strings.ContainsRune(e.Body, '\x00') {
+	return fmt.Errorf("note %q is not at revision %s; read it and keep its changes before updating", id, expected)
+}
+
+// noteBody is the text under the Note heading. The file already starts with
+// the title and summary, so a body that opens with an exact copy of them,
+// as one copied from a read does, loses the copy. A whole file copied from
+// a read also brings its Note heading and its old Sources section, which
+// put writes from the edit's own fields.
+func (e Edit) noteBody() string {
+	body := strings.TrimSpace(e.Body)
+	first, rest, _ := strings.Cut(body, "\n")
+	if strings.TrimSpace(first) != "# "+strings.TrimSpace(e.Title) {
+		return body
+	}
+	body = strings.TrimSpace(rest)
+	if first, rest, _ := strings.Cut(body, "\n"); strings.TrimSpace(first) == strings.TrimSpace(e.Summary) {
+		body = strings.TrimSpace(rest)
+	}
+	if note, ok := strings.CutPrefix(body, "## Note\n"); ok {
+		if i := strings.LastIndex(note, "\n## Sources\n"); i >= 0 {
+			note = note[:i]
+		}
+		body = strings.TrimSpace(note)
+	}
+	return body
+}
+
+func (e Edit) markdown() (string, error) {
+	body := e.noteBody()
+	if !validID.MatchString(e.ID) || !oneLine(e.Title, 160) || !oneLine(e.Summary, 400) || body == "" || len(e.Sources) == 0 || len(e.Sources) > 64 || e.Expected == "" {
+		return "", errors.New("put requires a valid note id, title (160 bytes), summary (400 bytes), a body beyond the title and summary, 1–64 sources and expected_revision")
+	}
+	if !utf8.ValidString(body) || strings.ContainsRune(body, '\x00') {
 		return "", errors.New("note body must be UTF-8 text")
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n%s\n\n## Note\n%s\n\n## Sources\n", strings.TrimSpace(e.Title), strings.TrimSpace(e.Summary), strings.TrimSpace(e.Body))
+	fmt.Fprintf(&b, "# %s\n\n%s\n\n## Note\n%s\n\n## Sources\n", strings.TrimSpace(e.Title), strings.TrimSpace(e.Summary), body)
 	for _, s := range e.Sources {
 		if !oneLine(s, 512) {
 			return "", errors.New("each source must be one nonempty line of at most 512 bytes")
@@ -287,7 +327,7 @@ func (s Store) put(ctx context.Context, e Edit, syncDir func(*os.File) error) (H
 		return old, nil
 	}
 	if e.Expected != old.Revision {
-		return Header{}, fmt.Errorf("note %q changed; read its current revision before updating", e.ID)
+		return Header{}, putMismatch(e.ID, e.Expected, old.Revision)
 	}
 	perm := os.FileMode(0o666)
 	if st != nil {
