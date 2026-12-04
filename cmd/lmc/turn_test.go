@@ -408,6 +408,67 @@ func openAITextResponse(text string) map[string]interface{} {
 	}
 }
 
+// The request after a tool round carries the system prompt the first request
+// of the turn carried, with or without a saved session.
+func TestRunTurnToolRoundKeepsTheSystemPrompt(t *testing.T) {
+	for _, extra := range [][]string{nil, {"-no-session"}} {
+		t.Run(fmt.Sprint(extra), func(t *testing.T) {
+			var mu sync.Mutex
+			rounds := 0
+			server := mockserver.NewMockServer(mockserver.WithResponseFunc(func(*http.Request) (interface{}, int, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				rounds++
+				if rounds > 1 {
+					return openAITextResponse("Friday"), http.StatusOK, nil
+				}
+				return map[string]interface{}{
+					"id": "chatcmpl-tool", "object": "chat.completion", "model": "gpt-test",
+					"choices": []map[string]interface{}{{
+						"index": 0, "finish_reason": "tool_calls",
+						"message": map[string]interface{}{
+							"role": "assistant", "content": nil,
+							"tool_calls": []map[string]interface{}{{
+								"id": "call_day", "type": "function",
+								"function": map[string]interface{}{"name": "universal_command", "arguments": `{"command":["echo","Fri"]}`},
+							}},
+						},
+					}},
+				}, http.StatusOK, nil
+			}))
+			defer server.Close()
+			te := newTurnTestEnv(t, server, append([]string{"-tool", "-tool-auto-approve"}, extra...)...)
+
+			if _, err := runTurn(context.Background(), te.env, te.opts, turnInput{text: "Which weekday is it?"}); err != nil {
+				t.Fatalf("runTurn() error = %v", err)
+			}
+			requests := server.GetRequests()
+			if len(requests) != 2 {
+				t.Fatalf("requests = %d, want the first request and one tool round", len(requests))
+			}
+			var systems []string
+			for _, request := range requests {
+				var body struct {
+					Messages []struct {
+						Role    string          `json:"role"`
+						Content json.RawMessage `json:"content"`
+					} `json:"messages"`
+				}
+				if err := json.Unmarshal([]byte(request.Body), &body); err != nil {
+					t.Fatalf("request body %s: %v", request.Body, err)
+				}
+				if len(body.Messages) == 0 || body.Messages[0].Role != "system" {
+					t.Fatalf("request does not start with the system prompt: %s", request.Body)
+				}
+				systems = append(systems, string(body.Messages[0].Content))
+			}
+			if systems[0] != systems[1] {
+				t.Fatalf("tool round system = %s, want the first request's %s", systems[1], systems[0])
+			}
+		})
+	}
+}
+
 // A resumed session holds a pending call. The turn runs it and commits its
 // result, then the provider request fails. The retry sends the recorded
 // result and runs nothing: retrying a request and running a tool again are

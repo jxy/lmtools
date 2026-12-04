@@ -183,6 +183,11 @@ func assertInitialOpenAIRequestHasTools(t *testing.T, body map[string]interface{
 
 func assertOpenAIToolFollowupFromMemory(t *testing.T, body map[string]interface{}) {
 	t.Helper()
+	if messages, _ := body["messages"].([]interface{}); len(messages) == 0 {
+		t.Fatalf("follow-up request has no messages: %#v", body)
+	} else if first, _ := messages[0].(map[string]interface{}); first["role"] != "system" || !strings.Contains(fmt.Sprint(first["content"]), "universal_command") {
+		t.Fatalf("follow-up request must start with the system prompt that names the tools, got %#v", messages[0])
+	}
 	if !openAIRequestContainsRole(body, "user", "run the memory loop command") {
 		t.Fatalf("follow-up request missing original user prompt: %#v", body["messages"])
 	}

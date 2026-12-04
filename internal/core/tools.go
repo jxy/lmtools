@@ -552,19 +552,20 @@ func BuildAndSendFollowupRequest(ctx context.Context, cfg RequestOptions, execCf
 		toolDefs = AdvertisedTools(cfg)
 	}
 
-	// Build request
-	buildMessages := typedMessages
+	// Build the request from the whole history, as the turn's first request
+	// is built. The OpenAI Chat builder sends only a system message it finds
+	// in the list; the override makes the others prefer the session's
+	// prompt over the configured one.
 	buildOptions := ChatBuildOptions{
 		ModelOverride: model,
 		ToolDefs:      toolDefs,
 		Stream:        cfg.StreamChat,
 	}
-	if system, rest, found := splitSystemWithPresence(typedMessages); found {
-		buildMessages = rest
+	if system, _, found := splitSystemWithPresence(typedMessages); found {
 		buildOptions.SystemOverride = system
 		buildOptions.SystemOverrideSet = true
 	}
-	req, body, err := BuildChatRequest(cfg, buildMessages, buildOptions)
+	req, body, err := BuildChatRequest(cfg, typedMessages, buildOptions)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build tool result request: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -398,6 +399,98 @@ func TestBuildAndSendFollowupRequestPreservesLeadingSessionSystem(t *testing.T) 
 	first, ok := messages[0].(map[string]interface{})
 	if !ok || first["role"] == "system" {
 		t.Fatalf("first message = %#v, want non-system because Anthropic carries system out of band", first)
+	}
+}
+
+// Every wire sends the session's system prompt on a tool round, once, in the
+// place that wire keeps it.
+func TestBuildAndSendFollowupRequestSendsSessionSystemOnEveryWire(t *testing.T) {
+	const sessionSystem = "session system prompt"
+	firstMessage := func(field string) func(map[string]any) string {
+		return func(payload map[string]any) string {
+			messages, _ := payload[field].([]any)
+			if len(messages) == 0 {
+				return ""
+			}
+			first, _ := messages[0].(map[string]any)
+			if first["role"] != "system" {
+				return ""
+			}
+			content, _ := first["content"].(string)
+			return content
+		}
+	}
+	topLevel := func(field string) func(map[string]any) string {
+		return func(payload map[string]any) string {
+			text, _ := payload[field].(string)
+			return text
+		}
+	}
+	googleInstruction := func(payload map[string]any) string {
+		instruction, _ := payload["systemInstruction"].(map[string]any)
+		parts, _ := instruction["parts"].([]any)
+		if len(parts) == 0 {
+			return ""
+		}
+		part, _ := parts[0].(map[string]any)
+		text, _ := part["text"].(string)
+		return text
+	}
+	cases := []struct {
+		name  string
+		cfg   RequestOptions
+		place func(map[string]any) string
+	}{
+		{"openai chat", RequestOptions{Provider: "openai", Model: "gpt-test"}, firstMessage("messages")},
+		{"openai responses", RequestOptions{Provider: "openai", Model: "gpt-test", OpenAIResponses: true}, topLevel("instructions")},
+		{"anthropic", RequestOptions{Provider: "anthropic", Model: "claude-test"}, topLevel("system")},
+		{"google", RequestOptions{Provider: "google", Model: "gemini-2.5-pro"}, googleInstruction},
+		{"argo native chat", RequestOptions{Provider: "argo", Model: "gpt4o"}, firstMessage("messages")},
+		{"argo native claude", RequestOptions{Provider: "argo", Model: "claudeopus4"}, topLevel("system")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requestBody := newBodyCaptureServer(t, `{}`)
+			cfg := tc.cfg
+			cfg.ProviderURL = server.URL
+			cfg.System = "config default system"
+			cfg.EffectiveSystem = cfg.System
+			cfg.SystemExplicitlySet = true
+			cfg.ToolEnabled = true
+			_, err := BuildAndSendFollowupRequest(
+				context.Background(),
+				cfg,
+				ToolExecutionConfig{Store: &mockSessionStore{path: "/test/session"}},
+				cfg.Model,
+				nil,
+				func(string) ([]TypedMessage, error) {
+					return []TypedMessage{
+						NewTextMessage("system", sessionSystem),
+						NewTextMessage("user", "hello"),
+						{Role: string(RoleAssistant), Blocks: []Block{ToolUseBlock{ID: "call_1", Name: "universal_command", Input: json.RawMessage(`{"command":["date"]}`)}}},
+						{Role: string(RoleUser), Blocks: []Block{ToolResultBlock{ToolUseID: "call_1", Name: "universal_command", Content: "Fri"}}},
+					}, nil
+				},
+				NewTestLogger(false),
+			)
+			if err != nil {
+				t.Fatalf("BuildAndSendFollowupRequest() error = %v", err)
+			}
+			body := string(*requestBody)
+			if got := strings.Count(body, sessionSystem); got != 1 {
+				t.Fatalf("session system appears %d times, want once: %s", got, body)
+			}
+			if strings.Contains(body, "config default system") {
+				t.Fatalf("request carries the configured system instead of the session's: %s", body)
+			}
+			var payload map[string]any
+			if err := json.Unmarshal(*requestBody, &payload); err != nil {
+				t.Fatalf("request JSON = %s, error = %v", body, err)
+			}
+			if got := tc.place(payload); !strings.HasPrefix(got, sessionSystem) {
+				t.Fatalf("system in the wire's place = %q, want it to start with %q: %s", got, sessionSystem, body)
+			}
+		})
 	}
 }
 
