@@ -19,7 +19,7 @@ func registerContextFlags(fs *flag.FlagSet, c *Config) {
 	fs.StringVar(&c.Context.Notebook, "notebook", "", "bind a directory of Markdown notes to this session")
 	registerContextChoices(fs, &c.Context.Settings)
 	fs.IntVar(&c.Context.Window, "context-window", 0, "cap on the context window in tokens; a run takes the model's capacity when it is smaller, and 0 removes the cap")
-	fs.IntVar(&c.Context.Trigger, "context-trigger", 0, "estimated input tokens at which to compact (default 70% of the window); 0 restores the default")
+	fs.IntVar(&c.Context.Trigger, "context-trigger", 0, "input tokens at which to compact, counted from the provider's last reported usage or else estimated (default 70% of the window); 0 restores the default")
 	fs.BoolVar(&c.Context.Early, "context-early-cuts", false, "allow model phase hints in handoff mode (on by default with a notebook)")
 }
 

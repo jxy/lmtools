@@ -143,7 +143,15 @@ reserves one eighth for output, reasoning, and estimation error. Set
 handoff sessions also let the model request an earlier cut at a completed
 phase. `-context-early-cuts=false` uses the size trigger alone.
 
-The estimator accounts for instructions, tools, and retained reasoning.
+A saved reply records the input tokens the provider reported for its
+request. While the next request starts with the same messages, `lmc` sizes
+it as that count plus an estimate of the messages added since, and the
+checkpoint note says "measured input". After a cut, a new pin, or a change
+of model, tools, or system prompt, it uses the estimate until the next
+reply. A run with `-no-session` always uses the estimate.
+
+The estimator counts about two bytes per token, so it errs on the large
+side. It accounts for instructions, tools, and retained reasoning.
 It budgets 2048 tokens per image, including images returned by tools, and
 32 tokens per second of recorded audio (2048 if the duration is unknown).
 When the estimate would refuse a long text exchange, `lmc` can make sizing

@@ -229,8 +229,16 @@ func (s *Session) UseReceipt(receipt *contextstate.Receipt) {
 // SaveReply saves a model's reply after the head, with the receipt of the
 // window the request was sent with.
 func (s *Session) SaveReply(ctx context.Context, response core.Response, model string) (Message, error) {
+	// The receipt pointer is shared with the transcript that recorded it,
+	// so the reply's count goes into a copy.
+	receipt := s.receipt
+	if receipt != nil && response.InputTokens > 0 {
+		counted := *receipt
+		counted.InputTokens = response.InputTokens
+		receipt = &counted
+	}
 	entry := Entry{
-		Role: core.RoleAssistant, Model: model, Receipt: s.receipt,
+		Role: core.RoleAssistant, Model: model, Receipt: receipt,
 		Incomplete: response.IncompleteReason != "" || response.CompletionError != nil,
 		Content:    Content{Blocks: core.ReplyBlocks(response)},
 	}

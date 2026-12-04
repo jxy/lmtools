@@ -202,6 +202,10 @@ type Response struct {
 	// displays them and its optional context-sizing probe uses the input
 	// count. Session stores keep the exchange separately from these counts.
 	Usage *Usage
+	// InputTokens is the request's input as the provider counted it
+	// (Usage.MeasuredInput), or zero when it was not reported. A saved
+	// reply's context receipt keeps it to size the next request.
+	InputTokens int
 	// Model is the model the provider says answered, which an alias such as
 	// claudeopus55 resolves to; empty when it said nothing. Display-only.
 	Model string
@@ -276,6 +280,9 @@ func HandleResponseWithOptions(ctx context.Context, cfg RequestOptions, resp *ht
 	response.Streamed = streamed
 	response = prepareResponseCompletion(cfg, response)
 	AnnotateMCPToolCalls(response.ToolCalls, opts.ToolDefs)
+	if n, ok := response.Usage.MeasuredInput(cfg); ok {
+		response.InputTokens = n
+	}
 	if output != nil {
 		output.HandleResponseComplete(response)
 	}

@@ -170,9 +170,15 @@ func (e *Engine) measure(ctx context.Context, messages []core.TypedMessage, prev
 		return nil
 	}
 	ceiling := e.Binding.Ceiling()
-	guess := estimate(messages, e.ExtraTokens)
-	if guess <= ceiling {
+	size, measured := e.inputSize(messages)
+	if size <= ceiling {
 		return nil
+	}
+	guess := estimate(messages, e.ExtraTokens)
+	if measured && guess <= ceiling {
+		// The provider's count of the request this one extends says it
+		// is larger than the estimate does.
+		return budgetExceeded(fmt.Sprintf("request measured at %d input tokens; ceiling %d for -context-window %d", size, ceiling, e.Binding.Window))
 	}
 	if e.CountMessages != nil {
 		if segments := nativeSegments(messages, e.ExtraTokens, ceiling); len(segments) > 0 {

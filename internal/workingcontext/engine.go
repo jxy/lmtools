@@ -60,6 +60,35 @@ type Engine struct {
 	// provider could not measure it. Such a decision is not recorded for
 	// later attempts.
 	meterFailed bool
+	// measured is the newest receipt in the request's lineage that holds the
+	// provider's count of the request its reply answered, and sentDigest and
+	// sentCount identify the request this engine projected last, for the
+	// receipt of its reply.
+	measured   *contextstate.Receipt
+	sentDigest string
+	sentCount  int
+}
+
+// measuredReceipt returns the newest receipt in refs whose reply recorded
+// the provider's count of its request.
+func measuredReceipt(refs []contextstate.Ref) *contextstate.Receipt {
+	for i := len(refs) - 1; i >= 0; i-- {
+		if r := refs[i].Receipt; r != nil && r.InputTokens > 0 && r.RequestCount > 0 && r.RequestDigest != "" {
+			return r
+		}
+	}
+	return nil
+}
+
+// inputSize sizes a request for the cut trigger and the input ceiling. When
+// a saved reply recorded the provider's count of a request that these
+// messages start with, the size is that count plus an estimate of the
+// messages after it, and measured is true. Otherwise it is the estimate.
+func (e *Engine) inputSize(messages []core.TypedMessage) (size int, measured bool) {
+	if m := e.measured; m != nil && m.RequestCount <= len(messages) && e.requestDigest(messages[:m.RequestCount]) == m.RequestDigest {
+		return addEstimatedTokens(m.InputTokens, estimate(messages[m.RequestCount:], 0)), true
+	}
+	return estimate(messages, e.ExtraTokens), false
 }
 
 func (e *Engine) tag() string {
@@ -712,6 +741,7 @@ func (e *Engine) Receipt() *contextstate.Receipt {
 		ManualCheckpoint: e.Binding.ManualCheckpoint,
 		CatalogSent:      first && e.sentInitial, CatalogOmitted: first && e.omitInitial,
 		Notebook: e.Binding.Notebook, View: e.Binding.NotebookView(),
+		RequestDigest: e.sentDigest, RequestCount: e.sentCount,
 	}
 	if c := e.Binding.Capacity; c.Tokens > 0 {
 		r.Capacity = &c
@@ -1154,6 +1184,7 @@ func (e *Engine) selectWindow(ctx context.Context, raw []core.TypedMessage, refs
 		return e.projection(raw, cp), cp, nil
 	}
 	keys := transcriptKeys(e.t, len(refs))
+	e.measured = measuredReceipt(refs)
 	cp, err := e.checkpoint(ctx, raw, refs, keys)
 	if err != nil {
 		return nil, cp, err
@@ -1170,7 +1201,7 @@ func (e *Engine) selectWindow(ctx context.Context, raw []core.TypedMessage, refs
 	if !e.Binding.Compacts() {
 		return visible, cp, nil
 	}
-	est := estimate(visible, e.ExtraTokens)
+	est, measured := e.inputSize(visible)
 	// A receipt identifies the projection a previous reply actually saw.
 	// Keep that prefix while it fits. If a changed budget can no longer
 	// admit it with this input, choose a new checkpoint from the originals.
@@ -1180,7 +1211,7 @@ func (e *Engine) selectWindow(ctx context.Context, raw []core.TypedMessage, refs
 		if err := e.admit(ctx, visible, preview); exceedsBudget(err) {
 			cp = contextstate.Checkpoint{}
 			visible = e.projection(raw, cp)
-			est = estimate(visible, e.ExtraTokens)
+			est, measured = e.inputSize(visible)
 		} else if err != nil {
 			return nil, cp, err
 		}
@@ -1191,7 +1222,11 @@ func (e *Engine) selectWindow(ctx context.Context, raw []core.TypedMessage, refs
 	}
 	if cut.end > 0 {
 		if e.Notice != nil {
-			e.Notice("Writing %s checkpoint for messages %d–%d (estimated input %d, requested %t)", e.Binding.Policy, cp.Count+1, cut.end, est, cut.requested)
+			how := "estimated"
+			if measured {
+				how = "measured"
+			}
+			e.Notice("Writing %s checkpoint for messages %d–%d (%s input %d, requested %t)", e.Binding.Policy, cp.Count+1, cut.end, how, est, cut.requested)
 		}
 		cp, err = e.nextCheckpoint(ctx, raw, refs, keys, cp, cut, preview)
 		if err != nil {
@@ -1256,6 +1291,9 @@ func (e *Engine) Project(ctx context.Context, raw []core.TypedMessage, refs []co
 	}
 	e.bindHistory(raw, refs, cp.Count, t)
 	if !preview {
+		if e.Binding.Compacts() {
+			e.sentDigest, e.sentCount = e.requestDigest(visible), len(visible)
+		}
 		t.Used(*e.Receipt())
 	}
 	return visible, nil

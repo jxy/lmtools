@@ -568,6 +568,35 @@ func TestReplyRecordsTheRequestsReceipt(t *testing.T) {
 	}
 }
 
+// A reply keeps the provider's count of its request in a copy of the
+// receipt, and a view of the history gives the count back unchanged while
+// it shifts the receipt's message count past the system prompt.
+func TestReplyRecordsTheProvidersCountOfItsRequest(t *testing.T) {
+	s := newStore(t)
+	p := prepare(t, s, Ref{}, Change{System: custom("sys")}, Turn{Prompt: "q"})
+	p.Transcript.Used(contextstate.Receipt{Count: 2, Tag: "ab", RequestDigest: "digest", RequestCount: 2})
+	sess := commit(t, p)
+	shared := sess.receipt
+	m, err := sess.SaveReply(context.Background(), core.Response{Text: "a", InputTokens: 321}, "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := m.Receipt; r == nil || r.InputTokens != 321 || r.RequestDigest != "digest" || r.RequestCount != 2 {
+		t.Fatalf("receipt %+v", r)
+	}
+	if shared.InputTokens != 0 {
+		t.Fatal("saving the reply changed the receipt the transcript shares")
+	}
+	view, err := sess.View(plainOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := view.Refs[len(view.Refs)-1].Receipt
+	if r == nil || r.InputTokens != 321 || r.RequestCount != 2 || r.Count != m.Receipt.Count+1 {
+		t.Fatalf("viewed receipt %+v, saved %+v", r, m.Receipt)
+	}
+}
+
 // A pin event is added on its own: a turn with a pin and a prompt or an
 // instruction is refused, and a pin turn writes the run's settings record,
 // for a new session, before the event.

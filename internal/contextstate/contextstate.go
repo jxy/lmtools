@@ -54,6 +54,14 @@ type Receipt struct {
 	// model and endpoint it was found for. A later run with the same model
 	// and endpoint takes it from the newest reply that records it.
 	Capacity *contextcfg.Capacity `json:"capacity,omitempty"`
+	// RequestDigest and RequestCount identify the request the reply
+	// answered: the engine's digest of its messages, and how many there
+	// were. InputTokens is the provider's count of that request's input,
+	// zero when it reported none. A later request that starts with the same
+	// messages is sized from the count plus an estimate of the rest.
+	RequestDigest string `json:"request_digest,omitempty"`
+	RequestCount  int    `json:"request_count,omitempty"`
+	InputTokens   int    `json:"input_tokens,omitempty"`
 }
 
 // Checkpoint replaces the first Count messages of a history with a handoff.

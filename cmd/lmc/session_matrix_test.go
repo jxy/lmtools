@@ -40,6 +40,9 @@ type matrix struct {
 	replies    []func() (map[string]any, int)
 	failNext   int
 	failWriter bool
+	// usage, when set, gives the input tokens the provider reports for a
+	// conversation request's body.
+	usage func(body string) int
 }
 
 // matrixBinary copies the lmc binary to a directory beside a notebook
@@ -122,8 +125,13 @@ func (m *matrix) serve(w http.ResponseWriter, r *http.Request) {
 		m.answers++
 		message["content"] = fmt.Sprintf("answer %d", m.answers)
 	}
+	answer := map[string]any{"id": "mock", "model": "gpt-test", "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}}}
+	if m.usage != nil && !strings.Contains(systemOf(string(body)), "Write a handoff") {
+		n := m.usage(string(body))
+		answer["usage"] = map[string]any{"prompt_tokens": n, "completion_tokens": 5, "total_tokens": n + 5}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"id": "mock", "model": "gpt-test", "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}}})
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // run runs lmc with input on stdin and the matrix's provider and sessions.
@@ -882,5 +890,80 @@ func TestMatrixUpgradeNotice(t *testing.T) {
 	listing, _, err := m.run("", "-show-sessions")
 	if err != nil || !strings.Contains(listing, "0001 • older format") {
 		t.Fatalf("listing: %v\n%s", err, listing)
+	}
+}
+
+// 13. A reply records the provider's count of its request, and a later
+// request that extends that one is sized from the count plus an estimate of
+// what was added. A provider that counts far fewer tokens than the estimate
+// gets its cut later; without counts the estimate decides as before.
+func TestMatrixCutUsesTheProvidersInputCount(t *testing.T) {
+	prompt := func(i int) string {
+		return fmt.Sprintf("turn %d: %s", i, strings.Repeat("measured words ", 200))
+	}
+	flags := []string{"-context-policy", "handoff", "-context-window", "8192"}
+	turns := func(m *matrix, n int) string {
+		t.Helper()
+		var all strings.Builder
+		at := m.ok(prompt(1), flags...)
+		for i := 2; i <= n; i++ {
+			_, stderr, err := m.run(prompt(i), "-resume", at.Session)
+			if err != nil {
+				t.Fatalf("turn %d: %v\n%s", i, err, stderr)
+			}
+			all.WriteString(stderr)
+			at = savedAt(t, stderr)
+		}
+		return all.String()
+	}
+
+	estimated := newMatrix(t)
+	turns(estimated, 6)
+	if estimated.writers == 0 {
+		t.Fatal("six turns stayed under the estimated trigger; the test needs more input")
+	}
+
+	counted := newMatrix(t)
+	counted.usage = func(body string) int { return len(body) / 8 }
+	turns(counted, 6)
+	if counted.writers != 0 {
+		t.Fatalf("%d checkpoints written although the provider counted the requests well under the trigger", counted.writers)
+	}
+
+	larger := newMatrix(t)
+	larger.usage = func(body string) int { return len(body) / 2 }
+	stderr := turns(larger, 6)
+	if larger.writers == 0 || !strings.Contains(stderr, "(measured input ") {
+		t.Fatalf("writers %d; a cut sized from the provider's count must say so:\n%s", larger.writers, stderr)
+	}
+
+	// A reply that calls a tool records its count as the final answer does.
+	tooled := newMatrix(t)
+	tooled.usage = func(body string) int { return len(body) / 8 }
+	rules := filepath.Join(t.TempDir(), "rules")
+	if err := os.WriteFile(rules, []byte(`["echo"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tooled.mu.Lock()
+	tooled.replies = append(tooled.replies, func() (map[string]any, int) {
+		return map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+			"id": "echo", "type": "function",
+			"function": map[string]any{"name": "universal_command", "arguments": `{"command":["echo","hi"]}`},
+		}}}, http.StatusOK
+	})
+	tooled.mu.Unlock()
+	at := tooled.ok(prompt(1), append(flags, "-tool", "-tool-include", "universal_command", "-tool-whitelist", rules, "-tool-non-interactive")...)
+	replies := 0
+	for _, msg := range historyAt(t, tooled.store, at).Messages {
+		if msg.Role != core.RoleAssistant {
+			continue
+		}
+		replies++
+		if r := msg.Receipt; r == nil || r.InputTokens == 0 || r.RequestCount == 0 || r.RequestDigest == "" {
+			t.Fatalf("reply %s receipt = %+v, want the request's count and identity", msg.ID, r)
+		}
+	}
+	if replies != 2 {
+		t.Fatalf("%d replies saved, want the tool call and the answer", replies)
 	}
 }
