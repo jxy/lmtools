@@ -197,8 +197,7 @@ func contextToolStore(ctx context.Context, env *turnEnv, opts core.RequestOption
 		if err != nil {
 			return nil, nil, err
 		}
-		refs := workingcontext.MemoryRefs(initial)
-		env.window.History.Bind(initial, refs, 0, workingcontext.MemoryTranscript(refs))
+		env.window.BindMemory(initial, workingcontext.MemoryRefs(initial))
 		return store, func(path string) ([]core.TypedMessage, error) {
 			msgs, err := store.Messages(path)
 			if err != nil {

@@ -157,8 +157,12 @@ the run so you can restore credentials and resume.
 `history/search` and `history/read` retrieve visible text and attachment
 metadata from the active branch, including earlier windows. Search returns
 block references and indicates whether more matches exist. Read accepts a
-reference and byte offset. A citation into another session can be resolved
-by resuming that session. A shared notebook alone grants no access to it.
+reference and byte offset and returns at most 4096 bytes, the text's length,
+and the next offset until the end. In a known window, one round of history
+calls returns at most about half the window. A read past that gets a shorter
+page or asks the model to continue in its next round. A citation into another
+session can be resolved by resuming that session. A shared notebook alone
+grants no access to it.
 
 ```sh
 lmc -argo-user "$USER" -repl -resume 0001 -context-policy full -tool-include history
@@ -178,9 +182,11 @@ You can override it for one reply with a later request.
 A handoff during a tool turn keeps the active request and the completed
 batch's observed results. If a result exceeds the input budget and history
 reads are enabled, the new context includes its source reference, byte
-length, and excerpts. The model can page through the saved text. If a later
-run disables history reads, only the excerpts are available and `lmc` says
-so. History has only the bytes originally captured. Increase
+length, and excerpts. The model can page through the saved text. Pages it
+reads go to the next handoff, so what it learned survives the cut, and a page
+too large for the new context is replaced by its range and first bytes. If a
+later run disables history reads, only the excerpts are available and `lmc`
+says so. History has only the bytes originally captured. Increase
 `-tool-max-output-bytes` before running the command if you need more.
 
 If the writer fails, `lmc` keeps the preceding context while it fits. Once

@@ -64,7 +64,7 @@ type Engine struct {
 
 func (e *Engine) tag() string {
 	hash := sha256.Sum256([]byte(strings.Join([]string{
-		"v3", e.WriterProfile, fmt.Sprint(e.CanReadHistory), fmt.Sprint(e.Binding.PhaseHints()),
+		"v4", e.WriterProfile, fmt.Sprint(e.CanReadHistory), fmt.Sprint(e.Binding.PhaseHints()),
 		e.Binding.Policy, e.Binding.Notebook, e.Binding.NotebookView(),
 		fmt.Sprint(e.Binding.Window), fmt.Sprint(e.Binding.Threshold()), e.writerKey(), archivePrompt,
 	}, "\x00")))
@@ -79,15 +79,32 @@ func (e *Engine) BindExisting(ctx context.Context, messages []core.TypedMessage,
 	}
 	e.t = t
 	if !e.Binding.Compacts() && e.Binding.ManualCheckpoint == nil {
-		e.History.Bind(messages, refs, 0, t)
+		e.bindHistory(messages, refs, 0, t)
 		return nil
 	}
 	cp, err := e.checkpoint(ctx, messages, refs, transcriptKeys(t, len(refs)))
 	if err != nil {
 		return err
 	}
-	e.History.Bind(messages, refs, cp.Count, t)
+	e.bindHistory(messages, refs, cp.Count, t)
 	return nil
+}
+
+// BindMemory binds the history tools to a history held only in memory.
+func (e *Engine) BindMemory(messages []core.TypedMessage, refs []contextstate.Ref) {
+	e.bindHistory(messages, refs, 0, MemoryTranscript(refs))
+}
+
+// bindHistory binds the history tools for the next round of calls. In a
+// known window one round may return as many bytes as the input ceiling has
+// tokens, about half the window at the estimate's two bytes per token.
+func (e *Engine) bindHistory(messages []core.TypedMessage, refs []contextstate.Ref, archived int, t Transcript) {
+	round := 0
+	if e.Binding.Window > 0 {
+		round = e.Binding.Ceiling()
+	}
+	e.History.SetRoundBytes(round)
+	e.History.Bind(messages, refs, archived, t)
 }
 
 func (e *Engine) checkpoint(ctx context.Context, raw []core.TypedMessage, refs []contextstate.Ref, keys []string) (contextstate.Checkpoint, error) {
@@ -380,6 +397,7 @@ func project(raw []core.TypedMessage, cp contextstate.Checkpoint, initial string
 		// after execution. Preserve the observed batch, with a source pointer
 		// for individual results that were too large to deliver in this window.
 		batch := core.TypedMessage{Role: "user", Blocks: []core.Block{core.TextBlock{Text: "Completed tool batch. Use these original results to continue the task."}}}
+		calls := raw[cp.Count-2]
 		for _, m := range raw[cp.Count-2 : cp.Count] {
 			for index, block := range m.Blocks {
 				switch b := block.(type) {
@@ -391,7 +409,20 @@ func project(raw []core.TypedMessage, cp contextstate.Checkpoint, initial string
 					batch.Blocks = append(batch.Blocks, core.TextBlock{Text: fmt.Sprintf("Call %s (%s): %s", b.ID, b.Name, input)})
 				case core.ToolResultBlock:
 					text := b.Content
-					if cp.PagedResult != "" && len(text) > 1024 && !IsHistoryTool(b.Name) {
+					page, isPage := readPage(b, calls)
+					if cp.PagedResult != "" && len(text) > 1024 && isPage {
+						// The checkpoint writer read this page with the batch,
+						// unless the handoff fell back to the archive note.
+						kept := "The handoff above summarizes it."
+						if cp.Fallback {
+							kept = "It is left out of this window for space."
+						}
+						access := fmt.Sprintf("Read it again at offset %d for the exact text.", page.Offset)
+						if !canRead {
+							access = "History reads are unavailable now, so only these bytes and the handoff are in context."
+						}
+						text = fmt.Sprintf("History read of %s, %s. %s %s\nFirst bytes:\n%s", page.Ref, byteRange(page.Offset, page.Offset+len(page.Text), page.Length), kept, access, page.Text[:mcp.TextBoundary(page.Text, min(len(page.Text), 512))])
+					} else if cp.PagedResult != "" && len(text) > 1024 && !IsHistoryTool(b.Name) {
 						suffix := mcp.TextBoundary(text, len(text)-256)
 						access := "Read by byte offset or use search when available."
 						if !canRead {
@@ -470,6 +501,10 @@ func (e *Engine) writerTakes(base contextstate.Checkpoint) bool {
 }
 
 func (e *Engine) summarize(ctx context.Context, previous string, raw []core.TypedMessage, refs []contextstate.Ref, begin, end int) (string, error) {
+	positions := make(map[string]int, len(refs))
+	for i, ref := range refs {
+		positions[ref.Source] = i
+	}
 	limit := e.handoffLimit()
 	chunkSize := e.chunkSize()
 	var chunk strings.Builder
@@ -496,8 +531,14 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 	}
 	// add puts one record's text into the chunks. A record that spans
 	// chunks names each piece's byte range, the offsets history reads take,
-	// so the writer can tell what it has seen and cite it.
-	add := func(label, content string) error {
+	// so the writer can tell what it has seen and cite it. A part of a
+	// record, such as a page a history read returned, always names its
+	// range, starting at base in a record of total bytes (zero if unknown).
+	add := func(label, content string, part bool, base, total int) error {
+		if !part {
+			base, total = 0, len(content)
+		}
+		widestEnd := max(total, base+len(content))
 		hdr := "\n[" + label + "] "
 		if len(hdr)+utf8.UTFMax > chunkSize {
 			content = hdr + content
@@ -512,9 +553,9 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 			}
 			rest := content[offset:]
 			head := hdr
-			if label != "" && (offset > 0 || len(hdr)+len(rest) > chunkSize-chunk.Len()) {
+			if label != "" && (part || offset > 0 || len(hdr)+len(rest) > chunkSize-chunk.Len()) {
 				// The widest range header bounds the room for the piece.
-				if widest := pieceHeader(label, len(content), len(content), len(content)); len(widest)+utf8.UTFMax < chunkSize {
+				if widest := pieceHeader(label, widestEnd, widestEnd, widestEnd); len(widest)+utf8.UTFMax < chunkSize {
 					if chunk.Len() > 0 && chunk.Len()+len(widest)+utf8.UTFMax >= chunkSize {
 						if err := flush(false); err != nil {
 							return err
@@ -525,7 +566,7 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 			}
 			n := splitPoint(rest, chunkSize-chunk.Len()-len(head))
 			if head != hdr {
-				head = pieceHeader(label, offset, offset+n, len(content))
+				head = pieceHeader(label, base+offset, base+offset+n, total)
 			}
 			chunk.WriteString(head)
 			chunk.WriteString(rest[:n])
@@ -544,13 +585,27 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 		}
 		for _, r := range Records(raw[i], refs[i].Source, i) {
 			label := fmt.Sprintf("%s %s %s", r.Ref, r.Kind, r.Tool)
-			if err := add(label, r.Text); err != nil {
+			if err := add(label, r.Text, false, 0, 0); err != nil {
 				return "", err
 			}
 			if r.Capture != "" {
-				if err := add(label+" capture note", r.Capture); err != nil {
+				if err := add(label+" capture note", r.Capture, false, 0, 0); err != nil {
 					return "", err
 				}
+			}
+		}
+		// Records leave history traffic out, but what the model read
+		// through history is evidence it worked from. A page of a record
+		// in this span adds nothing the writer does not already see.
+		if i == 0 {
+			continue
+		}
+		for _, page := range historyPages(raw[i], raw[i-1]) {
+			if j, ok := positions[page.source()]; ok && j >= begin && j < end {
+				continue
+			}
+			if err := add(page.label(), page.Text, true, page.Offset, page.Length); err != nil {
+				return "", err
 			}
 		}
 	}
@@ -566,7 +621,16 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 // pieceHeader labels the bytes from start to end of a record's total that
 // one chunk holds.
 func pieceHeader(label string, start, end, total int) string {
-	return fmt.Sprintf("\n[%s bytes %d-%d of %d] ", label, start, end, total)
+	return fmt.Sprintf("\n[%s %s] ", label, byteRange(start, end, total))
+}
+
+// byteRange names the bytes from start to end of a text of total bytes,
+// leaving out a total that is not known.
+func byteRange(start, end, total int) string {
+	if total <= 0 {
+		return fmt.Sprintf("bytes %d-%d", start, end)
+	}
+	return fmt.Sprintf("bytes %d-%d of %d", start, end, total)
 }
 
 // splitPoint is where a piece of text that may take room bytes ends: after
@@ -614,6 +678,18 @@ func shortTail(raw []core.TypedMessage, refs []contextstate.Ref, end, limit int)
 				part.WriteString("…")
 			}
 			part.WriteByte('\n')
+		}
+		// A page read through history is evidence by reference: its header
+		// says where to read it again, and the handoff carries its content.
+		if i > 0 {
+			for _, page := range historyPages(raw[i], raw[i-1]) {
+				h := strings.TrimSpace(pieceHeader(page.label(), page.Offset, page.Offset+len(page.Text), page.Length))
+				if limit-used-part.Len()-len(h)-1 <= 0 {
+					break
+				}
+				part.WriteString(h)
+				part.WriteByte('\n')
+			}
 		}
 		parts = append(parts, part.String())
 		used += part.Len()
@@ -1178,7 +1254,7 @@ func (e *Engine) Project(ctx context.Context, raw []core.TypedMessage, refs []co
 	if !cp.Fallback && !e.Binding.ArchiveOnly() {
 		e.lastWritten = cp
 	}
-	e.History.Bind(raw, refs, cp.Count, t)
+	e.bindHistory(raw, refs, cp.Count, t)
 	if !preview {
 		t.Used(*e.Receipt())
 	}

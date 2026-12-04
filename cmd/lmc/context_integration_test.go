@@ -4,12 +4,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -167,5 +169,109 @@ func TestContextNotebookResumeAndHistory(t *testing.T) {
 	defer mu.Unlock()
 	if calls-before != 2 || notebookWrites != 1 || notebookVersions != 1 {
 		t.Fatalf("handoff made %d calls, writes %d versions %d", calls-before, notebookWrites, notebookVersions)
+	}
+}
+
+// A large command result is paged, and the model reads it back through
+// history in rounds under a small window. Each round stays within the
+// round's allowance, the cut during the tool turn gives the pages to the
+// checkpoint writer, and the turn ends with the model's answer.
+func TestContextPagesThroughALargeResultWithHistoryReads(t *testing.T) {
+	dir := t.TempDir()
+	var log strings.Builder
+	for i := 0; log.Len() < 20000; i++ {
+		if i == 700 {
+			log.WriteString("CHECKSUM=7f3a91c2e05bd884\n")
+		}
+		fmt.Fprintf(&log, "[run %05d] INFO ok\n", i)
+	}
+	logFile := filepath.Join(dir, "run.log")
+	if err := os.WriteFile(logFile, []byte(log.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rules := filepath.Join(dir, "rules")
+	if err := os.WriteFile(rules, []byte("[\"cat\"]\n{\"mcp\":\"history\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refPattern := regexp.MustCompile(`Original history ref (\S+?\.\d+),`)
+	var mu sync.Mutex
+	var turn int
+	var ref string
+	var pagesWritten bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"object":"list","data":[]}`)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		text := string(body)
+		message := map[string]any{"role": "assistant", "content": "OK"}
+		finish := "stop"
+		call := func(calls ...string) {
+			var list []any
+			for i, args := range calls {
+				name := "mcp__history__read"
+				if strings.HasPrefix(args, `{"command"`) {
+					name = "universal_command"
+				}
+				list = append(list, map[string]any{"id": fmt.Sprintf("call-%d-%d", turn, i), "type": "function", "function": map[string]any{"name": name, "arguments": args}})
+			}
+			message["content"] = nil
+			message["tool_calls"] = list
+			finish = "tool_calls"
+		}
+		read := func(offset int) string { return fmt.Sprintf(`{"ref":%q,"offset":%d}`, ref, offset) }
+		switch {
+		case strings.Contains(text, "Write a handoff"):
+			if strings.Contains(text, "via history read bytes") {
+				pagesWritten = true
+			}
+			message["content"] = "The log is saved; read it by offsets."
+		case strings.Contains(text, "Reply only OK"):
+		default:
+			turn++
+			switch turn {
+			case 1:
+				call(fmt.Sprintf(`{"command":["cat",%q]}`, logFile))
+			case 2:
+				m := refPattern.FindStringSubmatch(text)
+				if m == nil {
+					t.Errorf("the large result was not paged: %.3000s", text)
+					break
+				}
+				ref = m[1]
+				call(read(0), read(4096), read(8192), read(12288))
+			case 3:
+				call(read(12288), read(16384))
+			default:
+				message["content"] = "checksum found"
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "mock", "model": "gpt-test", "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}}})
+	}))
+	defer server.Close()
+	args := []string{
+		"-provider", "openai", "-model", "gpt-test", "-provider-url", server.URL + "/v1", "-api-key-file", writeTestAPIKeyFile(t, "mock"),
+		"-sessions-dir", filepath.Join(dir, "sessions"), "-tool-whitelist", rules, "-tool-non-interactive",
+		"-context-policy", "handoff", "-context-window", "8192", "-tool", "-tool-include", "universal_command,history",
+	}
+	std, diag, err := runLmcCommand(t, getLmcBinary(t), args, "Find the checksum in the log.")
+	if err != nil || strings.TrimSpace(std) != "checksum found" {
+		t.Fatalf("turn = %q %v\n%s", std, err, diag)
+	}
+	if !strings.Contains(diag, "in a later round") && !strings.Contains(diag, "later round") {
+		t.Logf("no read reached the round's allowance:\n%s", diag)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !pagesWritten {
+		t.Fatalf("no checkpoint writer request carried a history page:\n%s", diag)
 	}
 }

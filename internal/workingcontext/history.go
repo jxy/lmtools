@@ -35,6 +35,72 @@ type Record struct {
 	Text    string `json:"-"`
 }
 
+// historyReadTool is the qualified name a saved history read carries.
+var historyReadTool = mcp.QualifiedName("history", "read")
+
+// historyPage is the text a successful history read returned, placed in
+// the record it came from. Length is zero for a read saved before results
+// carried it.
+type historyPage struct {
+	Ref, Kind, Tool string
+	Offset, Length  int
+	Text            string
+}
+
+// label names the page's record and how the text was obtained.
+func (p historyPage) label() string {
+	return fmt.Sprintf("%s %s %s via history read", p.Ref, p.Kind, p.Tool)
+}
+
+// source is the saved message the page's record belongs to.
+func (p historyPage) source() string {
+	source, _, _ := strings.Cut(p.Ref, ".")
+	return source
+}
+
+// readPage decodes a saved history read result. A result saved before
+// results carried their offset takes it from its call among calls.
+func readPage(result core.ToolResultBlock, calls core.TypedMessage) (historyPage, bool) {
+	if result.IsError || result.Name != historyReadTool {
+		return historyPage{}, false
+	}
+	var page struct {
+		Ref, Kind, Tool, Text string
+		Offset                *int
+		Length                int
+	}
+	if json.Unmarshal([]byte(result.Content), &page) != nil || page.Ref == "" || page.Text == "" {
+		return historyPage{}, false
+	}
+	offset := 0
+	if page.Offset != nil {
+		offset = *page.Offset
+	} else {
+		for _, block := range calls.Blocks {
+			if call, ok := block.(core.ToolUseBlock); ok && call.ID == result.ToolUseID {
+				var args struct{ Offset int }
+				_ = json.Unmarshal(call.Input, &args)
+				offset = args.Offset
+			}
+		}
+	}
+	return historyPage{Ref: page.Ref, Kind: page.Kind, Tool: page.Tool, Offset: offset, Length: page.Length, Text: page.Text}, true
+}
+
+// historyPages returns the pages of the successful history reads among
+// msg's results, whose calls are in calls.
+func historyPages(msg, calls core.TypedMessage) []historyPage {
+	var pages []historyPage
+	for _, block := range msg.Blocks {
+		if result, ok := block.(core.ToolResultBlock); ok {
+			if page, ok := readPage(result, calls); ok {
+				pages = append(pages, page)
+			}
+		}
+	}
+	return pages
+}
+
 // IsHistoryTool recognizes the local service's qualified tool names in saved records.
 func IsHistoryTool(name string) bool {
 	tool, ok := strings.CutPrefix(name, mcp.QualifiedPrefix+"history__")
@@ -94,6 +160,7 @@ type History struct {
 	historyView
 	phaseHints  bool
 	unavailable bool
+	roundBytes  int
 }
 
 // Each call keeps the branch snapshot it started with while Bind installs the next.
@@ -104,6 +171,79 @@ type historyView struct {
 	// transcript is where the bound history is kept; the tools answer only
 	// while the message it continues exists.
 	transcript Transcript
+	// allowance is what the round of calls this binding serves may still
+	// read. The calls copy the view and share it.
+	allowance *roundAllowance
+}
+
+// historyPageBytes is the most one history read returns, and
+// minHistoryPage the least a read cut short by the round's allowance
+// returns before it is refused instead.
+const (
+	historyPageBytes = 4096
+	minHistoryPage   = 512
+)
+
+// A search returns defaultSearchHits snippets unless asked for others, at
+// most maxSearchHits, each of at most searchSnippetBytes.
+const (
+	defaultSearchHits  = 5
+	maxSearchHits      = 12
+	searchSnippetBytes = 280
+)
+
+// roundAllowance bounds the bytes one round of history calls returns, so
+// a round of parallel reads cannot fill a small window that a cut during the
+// tool turn then cannot free. Zero bytes means no bound.
+type roundAllowance struct {
+	mu    sync.Mutex
+	bytes int
+	used  int
+}
+
+// take reserves up to want bytes and returns how many it reserved.
+func (a *roundAllowance) take(want int) int {
+	if a == nil || a.bytes == 0 {
+		return want
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := max(0, min(want, a.bytes-a.used))
+	a.used += n
+	return n
+}
+
+// give returns reserved bytes a call did not use.
+func (a *roundAllowance) give(n int) {
+	if a == nil || a.bytes == 0 || n <= 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.used = max(0, a.used-n)
+}
+
+// settle accounts for a call that reserved granted bytes and returned
+// used: it gives back what it did not use, or charges what it returned
+// beyond the reservation, as when invalid UTF-8 became replacement
+// characters.
+func (a *roundAllowance) settle(granted, used int) {
+	if used > granted {
+		a.charge(used - granted)
+	} else {
+		a.give(granted - used)
+	}
+}
+
+// charge counts bytes a call has already returned, past the bound if need
+// be, so later reads in the round get less.
+func (a *roundAllowance) charge(n int) {
+	if a == nil || a.bytes == 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.used += n
 }
 
 // Keep the advertised interface stable if a REPL switches to a model
@@ -114,7 +254,8 @@ func (h *History) SetCompactionAvailable(available bool) {
 	h.unavailable = !available
 }
 
-// Bind installs the history the tools read, kept in transcript t.
+// Bind installs the history the tools read, kept in transcript t, for the
+// next round of calls. Each binding starts a new round allowance.
 func (h *History) Bind(messages []core.TypedMessage, refs []contextstate.Ref, archived int, t Transcript) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -122,6 +263,15 @@ func (h *History) Bind(messages []core.TypedMessage, refs []contextstate.Ref, ar
 	h.refs = refs
 	h.archived = archived
 	h.transcript = t
+	h.allowance = &roundAllowance{bytes: h.roundBytes}
+}
+
+// SetRoundBytes bounds the bytes one round of history calls returns from
+// the next binding on; zero removes the bound.
+func (h *History) SetRoundBytes(n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.roundBytes = max(0, n)
 }
 
 // A tool receipt crosses process boundaries. Only a successful result for
@@ -153,7 +303,7 @@ var historyDefs = func() []mcp.Tool {
 	n := map[string]string{"type": "integer"}
 	return []mcp.Tool{
 		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Narrow by kind or tool. An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": s, "tool": s, "scope": s, "offset": n, "limit": n}, "query"),
-		mcp.ObjectTool("read", "Read original text at a source ref and byte offset. Use the offset from search. Results give the next offset for long blocks.", map[string]any{"ref": s, "offset": n, "limit": n}, "ref"),
+		mcp.ObjectTool("read", "Read original text at a source ref and byte offset, at most 4096 bytes per call. Use the offset from search. A result gives the text's length in bytes and, unless it reaches the end, the next offset.", map[string]any{"ref": s, "offset": n, "limit": n}, "ref"),
 		mcp.ObjectTool("request_compaction", "Request a new context window after a completed phase. The host checks the budget and the tool batch before the cut. Continue normally after the receipt.", map[string]any{}),
 	}
 }()
@@ -231,9 +381,9 @@ func (h *historyView) search(ctx context.Context, p query) (hits, error) {
 	}
 	visibleBlocks := 0
 	if p.Limit == 0 {
-		p.Limit = 5
+		p.Limit = defaultSearchHits
 	}
-	p.Limit = min(p.Limit, 12)
+	p.Limit = min(p.Limit, maxSearchHits)
 	re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(p.Query))
 	if err != nil {
 		return result, err
@@ -275,7 +425,7 @@ func (h *historyView) search(ctx context.Context, p query) (hits, error) {
 						return result, nil
 					}
 					start := mcp.TextBoundary(r.Text, max(0, begin-64))
-					text, _, err := mcp.SliceText(r.Text, start, 280, 280)
+					text, _, err := mcp.SliceText(r.Text, start, searchSnippetBytes, searchSnippetBytes)
 					if err != nil {
 						return result, err
 					}
@@ -313,15 +463,31 @@ func (h *historyView) read(ctx context.Context, ref string, offset, limit int) (
 			if rec.Ref != ref {
 				continue
 			}
-			text, next, err := mcp.SliceText(rec.Text, offset, limit, 4096)
+			want := historyPageBytes
+			if limit > 0 {
+				want = min(want, limit)
+			}
+			if offset >= 0 && offset <= len(rec.Text) {
+				want = min(want, len(rec.Text)-offset)
+			}
+			granted := h.allowance.take(want)
+			if granted < want && granted < minHistoryPage {
+				h.allowance.give(granted)
+				return nil, fmt.Errorf("history calls in this round already returned as much as one round can in this context window; read %s from offset %d in a later round", ref, offset)
+			}
+			text, next, err := mcp.SliceText(rec.Text, offset, limit, max(granted, 1))
 			if err != nil {
+				h.allowance.give(granted)
 				return nil, err
 			}
+			h.allowance.settle(granted, len(text))
 			return struct {
 				Record
-				Text string `json:"text"`
-				Next int    `json:"next_offset,omitempty"`
-			}{rec, text, next}, nil
+				Offset int    `json:"offset"`
+				Length int    `json:"length"`
+				Text   string `json:"text"`
+				Next   int    `json:"next_offset,omitempty"`
+			}{rec, offset, len(rec.Text), text, next}, nil
 		}
 	}
 	return nil, fmt.Errorf("source ref is outside the available branch or no longer exists")
@@ -354,7 +520,32 @@ func (h *History) CallTool(ctx context.Context, name string, args json.RawMessag
 		if err := mcp.Arguments(args, &p); err != nil {
 			return nil, err
 		}
-		return view.search(ctx, p)
+		// Reserve the snippets before searching, so a round of searches
+		// stays within the allowance as reads do: fewer hits per page
+		// when little is left, none once nothing is.
+		granted := 0
+		if p.Limit >= 0 {
+			hits := p.Limit
+			if hits == 0 {
+				hits = defaultSearchHits
+			}
+			hits = min(hits, maxSearchHits)
+			granted = view.allowance.take(hits * searchSnippetBytes)
+			if granted < searchSnippetBytes {
+				view.allowance.give(granted)
+				return nil, fmt.Errorf("history calls in this round already returned as much as one round can in this context window; search again in a later round")
+			}
+			p.Limit = min(hits, granted/searchSnippetBytes)
+		}
+		result, err := view.search(ctx, p)
+		returned := 0
+		if err == nil {
+			for _, hit := range result.Hits {
+				returned += len(hit.Snippet)
+			}
+		}
+		view.allowance.settle(granted, returned)
+		return result, err
 	case "read":
 		var p struct {
 			Ref           string
