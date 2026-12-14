@@ -161,6 +161,27 @@ func (p approvalPolicy) decideUnlisted() approvalDecision {
 	return decisionRequireApproval
 }
 
+// description uses the same precedence as the executor. The run facts
+// describe approval only. Argument validation still applies to every call.
+func (p approvalPolicy) description(hasBlacklist bool) string {
+	var rules []string
+	if hasBlacklist {
+		rules = append(rules, "blacklisted calls denied")
+	}
+	if p.hasWhitelist() {
+		rules = append(rules, "listed calls approved")
+	}
+	switch p.decideUnlisted() {
+	case decisionAllow:
+		rules = append(rules, "other calls approved automatically")
+	case decisionRequireApproval:
+		rules = append(rules, "other calls require user approval")
+	default:
+		rules = append(rules, "other calls denied")
+	}
+	return "approval: " + strings.Join(rules, ", ")
+}
+
 // ExecLogger defines the minimal logging interface needed by Executor
 type ExecLogger interface {
 	Debugf(string, ...interface{})

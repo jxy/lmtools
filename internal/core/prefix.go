@@ -93,7 +93,12 @@ func RunFacts(cfg RequestOptions, canPrompt bool) string {
 	if !cfg.ToolEnabled {
 		return ""
 	}
-	return fmt.Sprintf("[lmc] command timeout %s | round limit %d", cfg.GetToolTimeout(), cfg.GetMaxToolRounds())
+	policy := approvalPolicy{whitelistConfigured: cfg.ToolWhitelist != "", autoApprove: cfg.ToolAutoApprove, canPrompt: canPrompt && !cfg.ToolNonInteractive}
+	facts := fmt.Sprintf("[lmc] round limit %d | %s", cfg.GetMaxToolRounds(), policy.description(cfg.ToolBlacklist != ""))
+	if !cfg.ExcludesTool(UniversalCommandToolName) {
+		facts += fmt.Sprintf(" | command timeout %s", cfg.GetToolTimeout())
+	}
+	return facts
 }
 
 func WithRunFacts(blocks []Block, facts string) []Block {

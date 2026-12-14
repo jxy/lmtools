@@ -304,6 +304,14 @@ requires a whitelist or `-tool-auto-approve`. When a script's call misses
 the whitelist, `lmc` suggests a matching rule. Review the argument prefix
 and file access before adding it. [Rule syntax and examples](docs/tool-approval.md)
 
+For unattended work use a dedicated unprivileged account, keep unrelated
+files private and hold provider credentials in a proxy under another
+account. Check which networks the worker can reach. Approval rules
+alone do not isolate files or stop direct gateway access. Shell invocations
+need their own matching rules. The first tool request tells the model how
+unlisted calls are handled, the round limit and the command timeout.
+
+
 #### MCP servers
 
 `-mcp-config FILE` connects tools from Model Context Protocol (MCP) servers
