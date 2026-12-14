@@ -12,7 +12,7 @@ import (
 
 // Separate the command from the approval terminal. Group signals reach
 // children that inherit the pipes, including when the parent exits first.
-func isolateCommand(cmd *exec.Cmd) {
+func isolateCommand(cmd *exec.Cmd, signalled *bool) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error {
 		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
@@ -25,6 +25,7 @@ func isolateCommand(cmd *exec.Cmd) {
 			}
 			return err
 		}
+		*signalled = true
 		deadline := time.Now().Add(CommandWaitDelay)
 		for syscall.Kill(group, 0) == nil {
 			if time.Now().After(deadline) {

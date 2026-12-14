@@ -7,5 +7,5 @@ import (
 	"os/exec"
 )
 
-func isolateCommand(*exec.Cmd)                  {}
+func isolateCommand(*exec.Cmd, *bool)           {}
 func exitDescription(s *os.ProcessState) string { return s.String() }

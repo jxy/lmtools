@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"lmtools/internal/errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,5 +71,15 @@ func TestNormalExitLeavesDetachedChildRunning(t *testing.T) {
 			t.Fatal("detached worker did not finish after a normal exit")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDeadlineSurvivesCommandTerminationHandler(t *testing.T) {
+	result := runExecutorStdioCommand(t, UniversalCommandArgs{
+		Command: []string{"sh", "-c", `trap 'echo cleanup; exit 7' TERM; echo started; sleep 10`},
+		Timeout: 1,
+	})
+	if result.Code != errors.ErrCodeTimeout || !strings.Contains(result.CommandStatus, "timeout") || !strings.Contains(result.Output, "cleanup") {
+		t.Fatalf("termination cleanup hid the timeout: %+v", result)
 	}
 }

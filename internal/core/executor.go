@@ -804,7 +804,8 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 	defer cancel()
 
 	cmd := newCommand(ctx, cmdArgs)
-	isolateCommand(cmd)
+	var signalled bool
+	isolateCommand(cmd, &signalled)
 
 	// A descendant that inherits the captured output pipe keeps it open after
 	// the direct child exits, and Wait blocks on the pipe rather than on the
@@ -816,7 +817,15 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 
 	// Capture streams that were not redirected to files.
 	err = runCommandWithIO(ctx, cmd, cmdArgs, w)
-	err = classifyCommandOutcome(err, ctx.Err(), timeout)
+	// Cmd.Wait joins its cancellation goroutine. A TERM handler can
+	// finish cleanup with a normal nonzero exit. Only attribute that
+	// exit to cancellation if we actually signalled the group.
+	if signalled && ctx.Err() != nil && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() > 0 {
+		cause := classifyCommandOutcome(ctx.Err(), ctx.Err(), timeout)
+		err = fmt.Errorf("%w (after termination: %v)", cause, err)
+	} else {
+		err = classifyCommandOutcome(err, ctx.Err(), timeout)
+	}
 	if cmd.ProcessState != nil {
 		if stdErrors.Is(err, context.DeadlineExceeded) {
 			status = fmt.Sprintf("stopped at the %s timeout, timeout accepts up to %d seconds", timeout, MaxCommandTimeoutSeconds)
