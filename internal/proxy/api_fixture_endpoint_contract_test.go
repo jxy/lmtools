@@ -362,7 +362,13 @@ func runFixtureEndpointContract(t *testing.T, root string, meta apifixtures.Case
 	if err != nil {
 		t.Fatalf("CompareCaptureShape(%q) error = %v", expectedClientID, err)
 	}
-	if clientFamily == "anthropic" {
+	if clientFamily == "anthropic" && (targetBase == "anthropic" || targetBase == "argo-anthropic") {
+		if !stream {
+			if err := compareCanonicalJSONBytes(expectedBytes, body); err != nil {
+				t.Fatalf("native Messages reply changed: %v", err)
+			}
+		}
+	} else if clientFamily == "anthropic" {
 		result.Differences = filterOptionalAnthropicUsageDifferences(result.Differences)
 	}
 	if len(result.Differences) > 0 {
@@ -599,11 +605,18 @@ func loadExpectedClientJSON(root string, meta apifixtures.CaseMeta, clientFamily
 			}
 			return json.Marshal(ConvertOpenAIToAnthropic(&resp, clientModel))
 		case "anthropic", "argo-anthropic":
-			var resp AnthropicResponse
+			// Native Messages preserves the provider object, including an
+			// error body and usage fields outside the typed conversion model.
+			var resp map[string]json.RawMessage
 			if err := readFixtureJSON(root, meta.ID, fixtureCaptureRel(targetBase, false), &resp); err != nil {
 				return nil, err
 			}
-			resp.Model = clientModel
+			if string(resp["type"]) != `"error"` || resp["model"] != nil {
+				resp["model"], err = json.Marshal(clientModel)
+				if err != nil {
+					return nil, err
+				}
+			}
 			return json.Marshal(resp)
 		case "google":
 			var resp GoogleResponse

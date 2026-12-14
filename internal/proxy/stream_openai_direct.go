@@ -419,6 +419,9 @@ func (f *openAICompatibleStreamStopForwarder) rewriteUnparsedChunk(data string) 
 	if err != nil {
 		return data, nil
 	}
+	if bytes.Equal(record["model"], rewrittenModel) {
+		return data, nil
+	}
 	record["model"] = rewrittenModel
 	updated, err := json.Marshal(record)
 	if err != nil {

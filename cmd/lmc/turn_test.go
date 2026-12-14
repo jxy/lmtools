@@ -10,6 +10,7 @@ import (
 	"lmtools/internal/config"
 	"lmtools/internal/core"
 	"lmtools/internal/logger"
+	"lmtools/internal/mcp"
 	"lmtools/internal/mockserver"
 	"lmtools/internal/session"
 	"lmtools/internal/ui"
@@ -464,6 +465,119 @@ func TestRunTurnToolRoundKeepsTheSystemPrompt(t *testing.T) {
 			}
 			if systems[0] != systems[1] {
 				t.Fatalf("tool round system = %s, want the first request's %s", systems[1], systems[0])
+			}
+		})
+	}
+}
+
+// pingTool is an MCP server with one tool that takes no arguments. It
+// records the arguments of every call.
+type pingTool struct {
+	mu   sync.Mutex
+	args []string
+}
+
+func (p *pingTool) Tools() []mcp.QualifiedTool {
+	return []mcp.QualifiedTool{{Name: "mcp__fake__ping", Server: "fake", Tool: mcp.ObjectTool("ping", "Answer pong.", map[string]any{})}}
+}
+
+func (p *pingTool) Instructions() []mcp.ServerInstructions { return nil }
+
+func (p *pingTool) Call(_ context.Context, _ string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.args = append(p.args, string(args))
+	return mcp.TextResult("pong", nil), nil
+}
+
+// A streamed Messages call of a tool without parameters may come with no
+// argument text, or an empty one. The turn runs the call, saves it with the
+// input {}, and sends it back that way in the request after the tool round.
+func TestRunTurnSavesAStreamedToolCallWithoutArgumentText(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		partials []string
+	}{
+		{name: "no input_json_delta"},
+		{name: "empty partial_json", partials: []string{""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var bodies []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				bodies = append(bodies, string(body))
+				first := len(bodies) == 1
+				mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				send := func(event, data string) { _, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data) }
+				send("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","content":[],"usage":{"input_tokens":10,"output_tokens":1}}}`)
+				if first {
+					send("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_ping","name":"mcp__fake__ping","input":{}}}`)
+					for _, partial := range tc.partials {
+						encoded, _ := json.Marshal(partial)
+						send("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":`+string(encoded)+`}}`)
+					}
+					send("content_block_stop", `{"type":"content_block_stop","index":0}`)
+					send("message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`)
+				} else {
+					send("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
+					send("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pong received"}}`)
+					send("content_block_stop", `{"type":"content_block_stop","index":0}`)
+					send("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`)
+				}
+				send("message_stop", `{"type":"message_stop"}`)
+			}))
+			defer server.Close()
+			te := newTurnTestEnvAt(t, server.URL, "-provider", "anthropic", "-model", "claude-test", streamOn, "-tool", "-tool-auto-approve")
+			tool := &pingTool{}
+			core.ApplyMCP(&te.opts, tool)
+
+			outcome, err := runTurn(context.Background(), te.env, te.opts, turnInput{text: "ping the server"})
+			if err != nil {
+				t.Fatalf("runTurn() error = %v", err)
+			}
+			if len(tool.args) != 1 || tool.args[0] != "{}" {
+				t.Fatalf("tool calls = %q, want one with the arguments {}", tool.args)
+			}
+			var saved []string
+			for _, msg := range historyOf(t, outcome.Session) {
+				for _, block := range msg.Blocks {
+					if call, ok := block.(core.ToolUseBlock); ok {
+						saved = append(saved, string(call.Input))
+					}
+				}
+			}
+			if len(saved) != 1 || saved[0] != "{}" {
+				t.Fatalf("saved calls = %q, want one with the input {}", saved)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if len(bodies) != 2 {
+				t.Fatalf("%d requests, want the call and the request after the tool round", len(bodies))
+			}
+			var request struct {
+				Messages []struct {
+					Content any `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal([]byte(bodies[1]), &request); err != nil {
+				t.Fatal(err)
+			}
+			var inputs []string
+			for _, msg := range request.Messages {
+				blocks, _ := msg.Content.([]any)
+				for _, item := range blocks {
+					if block, _ := item.(map[string]any); block["type"] == "tool_use" {
+						input, _ := json.Marshal(block["input"])
+						inputs = append(inputs, string(input))
+					}
+				}
+			}
+			if len(inputs) != 1 || inputs[0] != "{}" {
+				t.Fatalf("tool_use inputs sent = %q, want one {}:\n%s", inputs, bodies[1])
 			}
 		})
 	}

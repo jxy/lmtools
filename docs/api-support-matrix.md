@@ -104,6 +104,15 @@ passes `top_k` separately to the Google renderer, and Responses handles
   the proxy starts idle pings once the upstream returns HTTP 200. The
   default interval is 15 seconds. Legacy Argo streams text directly and
   simulates a stream from the buffered response when tools are present.
+- Direct Messages routes preserve the JSON values of message and content
+  events. Buffered replies keep the provider's fields, including exact
+  integers in tool inputs, while restoring the client's model name.
+  Missing counts stay absent and reported zeros survive, including nested
+  cache and reasoning counts. Serialization can change whitespace.
+- A malformed tool argument delta stops the Messages relay. In `lmc`
+  the entire batch waits for `message_stop` with stop reason `tool_use`.
+  A completed call without argument text defaults to `{}`. A failed,
+  interrupted, refused or truncated turn leaves no calls to resume.
 - Chat reasoning (`reasoning_content` or `reasoning`) reaches Messages
   clients as a thinking block before the answer. Its `lmtools-chat-reasoning:`
   signature lets the proxy replay it in the original Chat field. On a stream
@@ -130,11 +139,16 @@ passes `top_k` separately to the Google renderer, and Responses handles
 - `messages`: required, nonempty array
 - `system`
 - `tools`
+- `thinking`, `output_config` and `tool_choice` on native Messages routes
 
 **Provider behavior**
 
 - With a model, Anthropic and native Argo `claude*` routes call
-  `/messages/count_tokens`. Google calls Gemini `countTokens` with a
+  `/messages/count_tokens` and pass the `anthropic-beta` header.
+  Missing, null or negative native Messages counts fail the request.
+  A successful response carries `X-Lmtools-Token-Count: provider` for a
+  native count and `X-Lmtools-Token-Count: estimated` for a local estimate.
+  Google calls Gemini `countTokens` with a
   `generateContentRequest` and returns its `totalTokens` as `input_tokens`.
 - Without a model, or on OpenAI, other Argo models, or legacy Argo, the
   proxy estimates locally. A native counter returning HTTP 404 also selects
@@ -459,3 +473,29 @@ request cases such as `openai-stream`, `anthropic-stream`, `google-stream`, and
 `captures/<target>.stream.txt` for later parser and translation assertions.
 
 Add new cases under `testdata/api-fixtures/` when expanding request or response handling.
+
+## Provider attempts
+
+At INFO, each `provider_attempt` entry describes one outbound HTTP exchange.
+The proxy writes it when the response ends, the reader closes it or the
+transport fails. A process killed before then can leave an unfinished
+exchange unrecorded. Retries, including discarded error replies, have
+separate entries. A request handled entirely inside the proxy has no
+upstream attempt.
+
+| Fields | Meaning |
+| --- | --- |
+| `request_id`, `attempt` | Proxy request counter and the send number within that request. Both start at one. |
+| `body_sha256`, `body_bytes` | Hash and length of the incoming request body before conversion. Identical bodies can belong to different requests. |
+| `route`, `provider`, `upstream_path`, `wire` | Incoming path, backend, upstream path without the query and the provider protocol. |
+| `model`, `served_model` | Requested model and the name reported upstream when available. |
+| `status`, `stream`, `terminal`, `stop_reason`, `failure` | HTTP status (zero before headers), stream mode, terminal event, recognized Messages stop reason and failure category. A 200 can still end in a stream error. |
+| `started`, `first_byte`, `last_byte`, `ended` | Start, first and last response body reads with data, and completion or failure. Missing byte times are null. |
+| `duration_ns`, `first_content_ns`, `last_content_ns`, `max_content_gap_ns`, `content_events` | Elapsed time, first and last content offsets from start, longest interval between content events and their count. Timing fields ending in `_ns` use nanoseconds. Pings and comments contribute no content. Absent offsets and gaps are null. |
+| `usage_state`, `usage` | Final, partial or unknown counts under the provider's field names. A partial report can include the initial input without the final output. Counts are merged by presence across events. |
+
+Messages cache reads and writes are additional input. Chat and Responses
+cached counts are already included in the input. The log retains the
+reported cache lifetime split. It excludes raw prompts, tool payloads,
+authentication headers and provider error text from attempt records.
+Other diagnostics, especially DEBUG logs, can contain sensitive data.

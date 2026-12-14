@@ -13,6 +13,7 @@ import (
 	"lmtools/internal/proxy"
 	"lmtools/internal/version"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -57,7 +58,7 @@ for Anthropic, OpenAI, Google, and Argo providers.
 
 Server Options:
   -host string               Host to bind the server to (default: "127.0.0.1")
-  -port int                  Port to bind the server to (default: 8082)
+  -port int                  Port to bind (0 selects a free port, default: 8082)
   -sessions-dir string       Stateful Responses API sessions directory
                             (default: ~/.apiproxy/sessions)
 
@@ -250,27 +251,29 @@ func main() {
 	}
 
 	httpServer := &http.Server{
-		Addr:         fmt.Sprintf("%s:%d", cl.host, cl.port),
+		Addr:         net.JoinHostPort(cl.host, fmt.Sprint(cl.port)),
 		Handler:      server,
 		ReadTimeout:  15 * time.Minute,
 		WriteTimeout: 15 * time.Minute,
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Start server in a goroutine
+	// Bind before announcing readiness. Port zero lets a local runner
+	// obtain a free port without reserving and then releasing it first.
+	listener, err := net.Listen("tcp", httpServer.Addr)
+	if err != nil {
+		logger.GetLogger().Errorf("Failed to start server: %v", err)
+		os.Exit(1)
+	}
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+	logger.GetLogger().Infof("Starting API proxy server on %s", listener.Addr())
 	go func() {
-		// No request context available at startup
-		logger.GetLogger().Infof("Starting API proxy server on %s:%d", cl.host, cl.port)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			// No request context available during startup error
-			logger.GetLogger().Errorf("Failed to start server: %v", err)
+		if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+			logger.GetLogger().Errorf("Failed to serve requests: %v", err)
 			os.Exit(1)
 		}
 	}()
-
-	// Wait for interrupt signal to gracefully shutdown the server
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	<-quit
 
 	// No request context available during shutdown

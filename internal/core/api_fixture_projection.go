@@ -20,7 +20,9 @@ func ParseResponseProjection(provider string, data []byte) (map[string]interface
 	case "openai-responses":
 		return parseOpenAIResponsesFixtureProjection(data)
 	case "anthropic":
-		text, toolCalls, _, err = parseAnthropicResponseDetailed(data, false)
+		var reply Response
+		reply, err = parseAnthropicResponse(data, false)
+		text, toolCalls = reply.Text, reply.ToolCalls
 	case "google":
 		text, toolCalls, _, _, err = parseGoogleResponseWithMetadata(data, false)
 	case "argo":

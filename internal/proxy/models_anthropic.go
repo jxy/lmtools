@@ -248,6 +248,9 @@ type AnthropicToolChoice struct {
 
 // AnthropicResponse represents a response from the Anthropic Messages API.
 type AnthropicResponse struct {
+	// Only buffered native replies have a source body. Converters use
+	// the typed fields, while Messages clients keep the original values.
+	source            json.RawMessage
 	ID                string                  `json:"id"`
 	Type              string                  `json:"type"`
 	Role              core.Role               `json:"role"`
@@ -370,10 +373,14 @@ type PingEvent struct {
 
 // AnthropicTokenCountRequest represents a token counting request.
 type AnthropicTokenCountRequest struct {
-	Model    string             `json:"model"`
-	System   json.RawMessage    `json:"system,omitempty"`
-	Messages []AnthropicMessage `json:"messages"`
-	Tools    []AnthropicTool    `json:"tools,omitempty"`
+	Betas        string                 `json:"-"`
+	ToolChoice   *AnthropicToolChoice   `json:"tool_choice,omitempty"`
+	Thinking     *AnthropicThinking     `json:"thinking,omitempty"`
+	OutputConfig *AnthropicOutputConfig `json:"output_config,omitempty"`
+	Model        string                 `json:"model"`
+	System       json.RawMessage        `json:"system,omitempty"`
+	Messages     []AnthropicMessage     `json:"messages"`
+	Tools        []AnthropicTool        `json:"tools,omitempty"`
 }
 
 // AnthropicTokenCountResponse represents a token counting response.

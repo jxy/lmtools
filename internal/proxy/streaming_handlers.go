@@ -302,75 +302,89 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 		if message, ok := core.ALCFGatewayRefusal(data); ok {
 			return fmt.Errorf("upstream stream error: %s", message)
 		}
-		recognized := warnAnthropicStreamEventFields(handler.ctx, currentEvent, data)
+		var envelope struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
+		}
+		if currentEvent == "" {
+			currentEvent = envelope.Type
+		}
+		if envelope.Type != "" && currentEvent != envelope.Type {
+			return fmt.Errorf("upstream Messages event name and type disagree")
+		}
+		recognized := warnAnthropicStreamEventFields(handler.ctx, currentEvent, data, true)
 		switch currentEvent {
 		case EventMessageStart:
 			var evt MessageStartEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
 			handler.UpdateModel(evt.Message.Model)
-			return handler.SendEvent(EventMessageStart, evt)
+			if evt.Message.Usage != nil {
+				handler.SetUsage(evt.Message.Usage.InputTokens, evt.Message.Usage.OutputTokens)
+			}
+			// evt gives the model and the counts the handler keeps; the client
+			// gets the event as the provider sent it. Encoding evt would drop a
+			// cache count the provider reported as 0, and every field evt has no
+			// place for.
+			return handler.SendEvent(EventMessageStart, data)
 
 		case EventContentBlockStart:
 			var evt ContentBlockStartEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
 			log.Debugf("Content block start: type=%s", evt.ContentBlock.Type)
-			return handler.SendEvent(EventContentBlockStart, evt)
+			return handler.SendEvent(EventContentBlockStart, data)
 
 		case EventContentBlockDelta:
 			var evt ContentBlockDeltaEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
+			}
+			if evt.Delta.Type == "input_json_delta" {
+				if evt.Delta.PartialJSON == nil {
+					return fmt.Errorf("invalid upstream input_json_delta: missing partial_json string")
 				}
-				return nil
+				return handler.SendEvent(EventContentBlockDelta, data)
 			}
 			if evt.Delta.Type == "text_delta" {
 				handler.state.AccumulatedText += evt.Delta.Text
 			}
-			return handler.SendEvent(EventContentBlockDelta, evt)
+			return handler.SendEvent(EventContentBlockDelta, data)
 
 		case EventContentBlockStop:
 			var evt ContentBlockStopEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
-			return handler.SendEvent(EventContentBlockStop, evt)
+			return handler.SendEvent(EventContentBlockStop, data)
 
 		case EventMessageDelta:
-			var evt MessageDeltaEvent
-			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+			// Partial updates must preserve every count the provider omitted.
+			var reported struct {
+				Delta MessageDelta `json:"delta"`
+				Usage *struct {
+					InputTokens  *int `json:"input_tokens"`
+					OutputTokens *int `json:"output_tokens"`
+				} `json:"usage"`
 			}
-			if evt.Usage != nil {
-				handler.SetUsage(evt.Usage.InputTokens, evt.Usage.OutputTokens)
+			if err := json.Unmarshal(data, &reported); err != nil {
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
-			return handler.SendEvent(EventMessageDelta, evt)
+			if reported.Usage != nil {
+				handler.SetParsedUsage(reported.Usage.InputTokens, reported.Usage.OutputTokens)
+			}
+			return handler.SendEvent(EventMessageDelta, data)
 
 		case EventMessageStop:
 			var evt MessageStopEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
-			if err := handler.SendEvent(EventMessageStop, evt); err != nil {
+			if err := handler.SendEvent(EventMessageStop, data); err != nil {
 				return err
 			}
 			return errStopConsumingSSERecords
@@ -378,20 +392,14 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 		case EventPing:
 			var evt PingEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
 			return handler.SendEvent(EventPing, evt)
 
 		case EventError:
 			var evt ErrorEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
-				if handleErr := handleStreamError(handler.ctx, nil, "AnthropicStreamParser", err); handleErr != nil {
-					return handleErr
-				}
-				return nil
+				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
 			if err := handler.SendEvent(EventError, evt); err != nil {
 				return err
@@ -415,25 +423,33 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 	return nil
 }
 
-func warnAnthropicStreamEventFields(ctx context.Context, currentEvent string, data json.RawMessage) bool {
+// warnAnthropicStreamEventFields warns about the fields of an Anthropic stream
+// event that its typed value has no place for, and reports whether it knows the
+// event type. Native Messages clients receive the provider's message and
+// content events. The converters use only the fields they understand.
+func warnAnthropicStreamEventFields(ctx context.Context, currentEvent string, data json.RawMessage, relayed bool) bool {
+	disposition := "ignored"
+	if relayed {
+		disposition = "forwarded to the client"
+	}
 	switch currentEvent {
 	case EventMessageStart:
-		warnUnknownFields(ctx, data, MessageStartEvent{}, "Anthropic stream message_start")
+		warnUnknownFieldsWithDisposition(ctx, data, MessageStartEvent{}, "Anthropic stream message_start", disposition)
 		return true
 	case EventContentBlockStart:
-		warnUnknownFields(ctx, data, ContentBlockStartEvent{}, "Anthropic stream content_block_start")
+		warnUnknownFieldsWithDisposition(ctx, data, ContentBlockStartEvent{}, "Anthropic stream content_block_start", disposition)
 		return true
 	case EventContentBlockDelta:
-		warnUnknownFields(ctx, data, ContentBlockDeltaEvent{}, "Anthropic stream content_block_delta")
+		warnUnknownFieldsWithDisposition(ctx, data, ContentBlockDeltaEvent{}, "Anthropic stream content_block_delta", disposition)
 		return true
 	case EventContentBlockStop:
-		warnUnknownFields(ctx, data, ContentBlockStopEvent{}, "Anthropic stream content_block_stop")
+		warnUnknownFieldsWithDisposition(ctx, data, ContentBlockStopEvent{}, "Anthropic stream content_block_stop", disposition)
 		return true
 	case EventMessageDelta:
-		warnUnknownFields(ctx, data, MessageDeltaEvent{}, "Anthropic stream message_delta")
+		warnUnknownFieldsWithDisposition(ctx, data, MessageDeltaEvent{}, "Anthropic stream message_delta", disposition)
 		return true
 	case EventMessageStop:
-		warnUnknownFields(ctx, data, MessageStopEvent{}, "Anthropic stream message_stop")
+		warnUnknownFieldsWithDisposition(ctx, data, MessageStopEvent{}, "Anthropic stream message_stop", disposition)
 		return true
 	case EventError:
 		warnUnknownFields(ctx, data, ErrorEvent{}, "Anthropic stream error")
@@ -589,7 +605,7 @@ func (s *Server) convertAnthropicStreamToOpenAI(ctx context.Context, body io.Rea
 	converter := NewOpenAIStreamConverter(writer, ctx)
 
 	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
-		if !warnAnthropicStreamEventFields(ctx, currentEvent, data) {
+		if !warnAnthropicStreamEventFields(ctx, currentEvent, data, false) {
 			logger.From(ctx).Warnf("Unknown Anthropic SSE event type %q ignored during OpenAI conversion: %s", currentEvent, string(data))
 		}
 		if err := converter.HandleAnthropicEvent(currentEvent, data); err != nil {

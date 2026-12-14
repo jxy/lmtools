@@ -128,6 +128,9 @@ func logEndpointRequest(ctx context.Context, info endpointRequestInfo) {
 }
 
 func (s *Server) resolveEndpointRoute(ctx context.Context, model string) (*endpointRoute, *endpointRouteError) {
+	if log := requestAttempts(ctx); log != nil {
+		log.model = model
+	}
 	log := logger.From(ctx)
 	provider := s.config.Provider
 	if provider == "" {

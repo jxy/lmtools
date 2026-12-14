@@ -42,3 +42,26 @@ func TestParseAnthropicAdaptiveThinkingResponse(t *testing.T) {
 		t.Fatalf("reasoning.Raw = %#v, want original thinking block", raw)
 	}
 }
+
+func TestBufferedMessagesToolCompletion(t *testing.T) {
+	const block = `{"type":"tool_use","id":"t","name":"ping","input":{}}`
+	for _, reason := range []string{"max_tokens", "model_context_window_exceeded", "refusal", "tool_use"} {
+		body := []byte(`{"content":[{"type":"text","text":"partial"},` + block + `],"stop_reason":"` + reason + `"}`)
+		reply, err := parseAnthropicResponse(body, false)
+		if err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
+		if reason == "tool_use" {
+			if len(reply.ToolCalls) != 1 || reply.IncompleteReason != "" {
+				t.Fatalf("%s: %#v", reason, reply)
+			}
+		} else if len(reply.ToolCalls) != 0 || len(reply.Blocks) != 1 || reply.Text != "partial" || ValidateResponse(RequestOptions{}, reply) == nil {
+			t.Fatalf("%s released an unfinished tool or lost the text: %#v", reason, reply)
+		}
+	}
+	for _, content := range []string{block + "," + block, `{"type":"tool_use","id":"t","name":"ping","input":null}`, `{"type":"tool_use","id":"t","name":"ping"}`} {
+		if _, err := parseAnthropicResponse([]byte(`{"content":[`+content+`],"stop_reason":"tool_use"}`), false); err == nil {
+			t.Errorf("accepted malformed batch %s", content)
+		}
+	}
+}

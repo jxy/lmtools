@@ -837,7 +837,7 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 	}
 	customToolBlocks := make(map[int]*pendingCustomToolBlock)
 	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
-		warnAnthropicStreamEventFields(ctx, currentEvent, data)
+		warnAnthropicStreamEventFields(ctx, currentEvent, data, false)
 		switch currentEvent {
 		case EventMessageStart:
 			var evt MessageStartEvent

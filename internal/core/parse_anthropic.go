@@ -5,31 +5,44 @@ import (
 	"fmt"
 )
 
-func parseAnthropicResponseDetailed(data []byte, isEmbed bool) (string, []ToolCall, []Block, error) {
+func anthropicIncompleteReason(reason string) string {
+	switch reason {
+	case "max_tokens":
+		return "max_output_tokens"
+	case "model_context_window_exceeded", "refusal":
+		return reason
+	}
+	return ""
+}
+
+func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 	if isEmbed {
 		// Anthropic doesn't support embeddings
-		return "", nil, nil, fmt.Errorf("anthropic provider does not support embedding mode")
+		return Response{}, fmt.Errorf("anthropic provider does not support embedding mode")
 	}
 
 	var resp struct {
-		Content []json.RawMessage `json:"content"`
-		Error   *struct {
+		StopReason string            `json:"stop_reason"`
+		Content    []json.RawMessage `json:"content"`
+		Error      *struct {
 			Type    string `json:"type"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", nil, nil, fmt.Errorf("failed to decode response: %w", err)
+		return Response{}, fmt.Errorf("failed to decode response: %w", err)
 	}
 
 	if resp.Error != nil {
-		return "", nil, nil, fmt.Errorf("API error: %s (type: %s)", resp.Error.Message, resp.Error.Type)
+		return Response{}, fmt.Errorf("API error: %s (type: %s)", resp.Error.Message, resp.Error.Type)
 	}
 
 	var text string
 	var toolCalls []ToolCall
 	var blocks []Block
+	ids := make(map[string]bool)
+	incomplete := anthropicIncompleteReason(resp.StopReason)
 
 	for _, rawContent := range resp.Content {
 		var content struct {
@@ -42,7 +55,7 @@ func parseAnthropicResponseDetailed(data []byte, isEmbed bool) (string, []ToolCa
 			Input     json.RawMessage `json:"input"`
 		}
 		if err := json.Unmarshal(rawContent, &content); err != nil {
-			return "", nil, nil, err
+			return Response{}, err
 		}
 		switch content.Type {
 		case "text":
@@ -57,6 +70,16 @@ func parseAnthropicResponseDetailed(data []byte, isEmbed bool) (string, []ToolCa
 				Raw:       append(json.RawMessage(nil), rawContent...),
 			})
 		case "tool_use":
+			if incomplete != "" {
+				continue
+			}
+			if resp.StopReason != "" && resp.StopReason != "tool_use" {
+				return Response{}, fmt.Errorf("unexpected tool_use with stop reason %q", resp.StopReason)
+			}
+			if content.ID == "" || content.Name == "" || ids[content.ID] || len(content.Input) == 0 || content.Input[0] != '{' {
+				return Response{}, fmt.Errorf("invalid tool_use id, name or input")
+			}
+			ids[content.ID] = true
 			toolCalls = append(toolCalls, ToolCall{
 				ID:   content.ID,
 				Type: "function",
@@ -72,5 +95,5 @@ func parseAnthropicResponseDetailed(data []byte, isEmbed bool) (string, []ToolCa
 		}
 	}
 
-	return text, toolCalls, blocks, nil
+	return Response{Text: text, ToolCalls: toolCalls, Blocks: blocks, IncompleteReason: incomplete}, nil
 }

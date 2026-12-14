@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -540,6 +541,9 @@ data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta"
 event: content_block_stop
 data: {"type":"content_block_stop","index":1}
 
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+
 event: message_stop
 data: {"type":"message_stop"}
 `,
@@ -721,6 +725,9 @@ data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta"
 event: content_block_stop
 data: {"type":"content_block_stop","index":1}
 
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+
 event: message_stop
 data: {"type":"message_stop"}
 `
@@ -785,6 +792,65 @@ data: {"type":"message_stop"}
 	}
 }
 
+// A tool without parameters may stream no argument text, or only an empty
+// partial_json. Its call then has the arguments {}, as on the Chat and
+// Responses wires, so the session can store it and the next request can send
+// it. Invalid input fails before the batch is released.
+func TestAnthropicStreamToolCallWithoutArgumentText(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		partials []string
+		want     string
+	}{
+		{name: "no input_json_delta", want: `{}`},
+		{name: "empty partial_json", partials: []string{""}, want: `{}`},
+		{name: "whitespace", partials: []string{" ", "\n"}, want: `{}`},
+		{name: "empty object", partials: []string{"{}"}, want: `{}`},
+		{name: "incomplete JSON", partials: []string{`{"a":`}, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := []string{
+				`event: content_block_start`,
+				`data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"mcp__history__request_compaction","input":{}}}`,
+			}
+			for _, partial := range tc.partials {
+				encoded, err := json.Marshal(partial)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines = append(lines, `event: content_block_delta`,
+					`data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":`+string(encoded)+`}}`)
+			}
+			lines = append(lines, `event: content_block_stop`, `data: {"type":"content_block_stop","index":0}`)
+
+			lines = append(lines, "event: message_delta", `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}`,
+				"event: message_stop", `data: {"type":"message_stop"}`)
+			state := &AnthropicStreamState{}
+			var calls []ToolCall
+			for _, line := range lines {
+				_, got, _, err := state.ParseLine(line)
+				if err != nil && tc.want == "" && isFatalStreamError(err) && state.IncompleteReason() == "invalid_stream" && len(calls) == 0 {
+					return
+				}
+				if err != nil {
+					t.Fatalf("ParseLine(%q) error = %v", line, err)
+				}
+				calls = append(calls, got...)
+			}
+			if len(calls) != 1 || calls[0].ID != "toolu_1" || string(calls[0].Args) != tc.want {
+				t.Fatalf("calls = %+v, want one call with the arguments %s", calls, tc.want)
+			}
+			blocks := state.Blocks()
+			if len(blocks) != 1 {
+				t.Fatalf("blocks = %#v, want one tool_use block", blocks)
+			}
+			if block, ok := blocks[0].(ToolUseBlock); !ok || block.ID != "toolu_1" || string(block.Input) != tc.want {
+				t.Fatalf("block = %#v, want toolu_1 with the input %s", blocks[0], tc.want)
+			}
+		})
+	}
+}
+
 func newStreamTestRequestConfig(provider string, streamChat bool, embed bool, system string) TestRequestConfig {
 	cfg := NewTestRequestConfig()
 	cfg.Provider = provider
@@ -795,4 +861,26 @@ func newStreamTestRequestConfig(provider string, streamChat bool, embed bool, sy
 	cfg.Embed = embed
 	cfg.ToolEnabled = false
 	return cfg
+}
+
+func TestInterruptedMessagesPreserveTextAfterPendingTool(t *testing.T) {
+	s := &AnthropicStreamState{}
+	var text string
+	for _, line := range []string{
+		`data: {"type":"message_start","message":{"role":"assistant"}}`,
+		`data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"ping","input":{}}}`,
+		`data: {"type":"content_block_stop","index":0}`,
+		`data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"part "}}`,
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"two"}}`,
+	} {
+		delta, calls, _, err := s.ParseLine(line)
+		if err != nil || len(calls) != 0 {
+			t.Fatalf("unexpected calls or error: %v %v", calls, err)
+		}
+		text += delta
+	}
+	r := prepareResponseCompletion(RequestOptions{}, Response{Text: text, Blocks: s.Blocks(), IncompleteReason: s.IncompleteReason()})
+	if r.IncompleteReason != "stream_interrupted" || text != "part two" || len(r.Blocks) != 1 || r.Blocks[0] != (TextBlock{Text: "part two"}) {
+		t.Fatalf("got %#v", r)
+	}
 }

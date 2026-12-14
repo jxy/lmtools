@@ -38,6 +38,7 @@ func (s *Server) parseAnthropicTokenCountRequest(r *http.Request) (*AnthropicTok
 		return nil, fmt.Errorf("messages array cannot be empty")
 	}
 	normalizeAnthropicThinkingBlocks(r.Context(), req.Messages)
+	req.Betas = r.Header.Get("anthropic-beta")
 	return &req, nil
 }
 
@@ -117,6 +118,9 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 	logger.DebugJSON(log, "Incoming Token Count Request", req)
 
 	// Map model to provider
+	if log := requestAttempts(ctx); log != nil {
+		log.model = req.Model
+	}
 	originalModel := req.Model
 	mappedModel := s.mapper.MapModel(originalModel)
 	if mappedModel == "" {
@@ -147,6 +151,7 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 			s.sendProviderErrorAsAnthropic(ctx, w, provider, err)
 			return
 		}
+		w.Header().Set("X-Lmtools-Token-Count", "provider")
 		logger.DebugJSON(log, "Token Count Response", resp)
 		if err := s.sendJSONResponse(ctx, w, resp); err != nil {
 			return
@@ -157,8 +162,8 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For now, provide a simple estimation.
-	// This could be enhanced with provider-specific token counting.
+	// A local estimate cannot establish that a provider will admit a request.
+	w.Header().Set("X-Lmtools-Token-Count", "estimated")
 	if anyDeferredTool(req.Tools) {
 		// Not warnDroppedField: nothing is converted here, so there is no target to name.
 		log.Warnf(`Ignoring Anthropic field "tools[].defer_loading" in the local token estimate: deferred tools are counted as if loaded`)
@@ -254,24 +259,41 @@ func (s *Server) forwardAnthropicRequest(ctx context.Context, anthReq *Anthropic
 	}
 }
 
+// A zero is a count. An absent or null input_tokens is an invalid
+// counter response on both the Messages and Responses ingress paths.
+type nativeCount struct {
+	InputTokens *int `json:"input_tokens"`
+}
+
+func (count nativeCount) checked() (*AnthropicTokenCountResponse, error) {
+	if count.InputTokens == nil || *count.InputTokens < 0 {
+		return nil, errors.New("invalid upstream token count")
+	}
+	return &AnthropicTokenCountResponse{InputTokens: *count.InputTokens}, nil
+}
+
 func (s *Server) forwardArgoCountTokens(ctx context.Context, req *AnthropicTokenCountRequest) (*AnthropicTokenCountResponse, error) {
-	var resp AnthropicTokenCountResponse
-	err := s.doJSON(ctx, s.endpoints.ArgoAnthropicCountTokens, req, s.configureArgoAnthropicRequest, &resp, constants.ProviderArgo, "Argo Anthropic count_tokens")
+	var resp nativeCount
+	err := s.doJSON(ctx, s.endpoints.ArgoAnthropicCountTokens, req, func(httpReq *http.Request) {
+		s.configureArgoAnthropicRequest(httpReq)
+		applyAnthropicBetaHeader(httpReq, req.Betas)
+	}, &resp, constants.ProviderArgo, "Argo Anthropic count_tokens")
 	if err != nil {
 		return nil, err
 	}
-	return &resp, nil
+	return resp.checked()
 }
 
 func (s *Server) forwardAnthropicCountTokens(ctx context.Context, req *AnthropicTokenCountRequest) (*AnthropicTokenCountResponse, error) {
-	var resp AnthropicTokenCountResponse
+	var resp nativeCount
 	err := s.doJSON(ctx, s.endpoints.AnthropicCountTokens, req, func(httpReq *http.Request) {
 		s.configureAnthropicRequest(httpReq)
+		applyAnthropicBetaHeader(httpReq, req.Betas)
 	}, &resp, constants.ProviderAnthropic, "Anthropic count_tokens")
 	if err != nil {
 		return nil, err
 	}
-	return &resp, nil
+	return resp.checked()
 }
 
 func (s *Server) forwardGoogleTokenCount(ctx context.Context, req *AnthropicTokenCountRequest, model string) (*AnthropicTokenCountResponse, error) {
@@ -318,7 +340,13 @@ func (s *Server) handleNonStreamingRequest(w http.ResponseWriter, r *http.Reques
 	// Log the complete response before sending (only if debug enabled)
 	logger.DebugJSON(log, "Sending Anthropic response", anthResp)
 
-	// Send response using centralized helper (logs errors internally)
+	if len(anthResp.source) != 0 {
+		// Preserve every field, including tool inputs and explicit usage
+		// zeros. Only the client-facing model can differ.
+		reply := rewriteTopLevelModel(anthResp.source, originalModel, anthResp.Type != "error")
+		_ = s.sendJSONResponse(ctx, w, json.RawMessage(reply))
+		return
+	}
 	_ = s.sendJSONResponse(ctx, w, anthResp)
 }
 

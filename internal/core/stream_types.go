@@ -55,192 +55,299 @@ type AnthropicStreamState struct {
 	currentThinking  string
 	currentSignature string
 	currentData      string
-	partialInput     string
+	partialInput     strings.Builder
+	startInput       json.RawMessage
+	blockIndex       int
+	started          bool
+	damagedText      bool
+	toolIDs          map[string]bool
+	stopReason       string
+	terminal         bool
+	failed           bool
+	pending          []ToolCall
 	blocks           []Block
 	streamEvents     []ResponseStreamEvent
 	usage            *Usage
 	model            string
 }
 
-// ParseLine implements StreamState for Anthropic SSE format
+func (s *AnthropicStreamState) invalid(detail string) (string, []ToolCall, bool, error) {
+	s.failed = true
+	s.pending = nil
+	return "", nil, false, newFatalStreamError(fmt.Errorf("invalid Messages stream: %s", detail))
+}
+
+// Reject a whole batch if even one tool was interrupted. A block stop is
+// provisional until the provider finishes the message.
+func (s *AnthropicStreamState) IncompleteReason() string {
+	switch {
+	case s.failed:
+		return "invalid_stream"
+	case !s.terminal:
+		return "stream_interrupted"
+	}
+	return anthropicIncompleteReason(s.stopReason)
+}
+
+// A Messages event can have both an SSE name and a JSON type. Read them
+// together so a malformed event cannot silently close a different block.
+type anthropicStreamEvent struct {
+	Type         string          `json:"type"`
+	Index        *int            `json:"index"`
+	Error        json.RawMessage `json:"error"`
+	ContentBlock struct {
+		Input     json.RawMessage `json:"input"`
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Text      string          `json:"text"`
+		Thinking  string          `json:"thinking"`
+		Signature string          `json:"signature"`
+		Data      string          `json:"data"`
+	} `json:"content_block"`
+	Delta struct {
+		Type        string  `json:"type"`
+		Text        string  `json:"text"`
+		Thinking    string  `json:"thinking"`
+		Signature   string  `json:"signature"`
+		PartialJSON *string `json:"partial_json"`
+		Reason      string  `json:"stop_reason"`
+	} `json:"delta"`
+}
+
+// ParseLine implements StreamState for Anthropic SSE format.
 func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool, error) {
-	// Handle event lines
+	if s.terminal || s.failed {
+		return "", nil, true, nil
+	}
 	if event, ok := streamFieldValue(line, "event"); ok {
 		s.currentEvent = event
 		return "", nil, false, nil
 	}
-
-	// Handle data lines
-	if data, ok := streamFieldValue(line, "data"); ok {
-		if err := alcfGatewayStreamError([]byte(data)); err != nil {
-			return "", nil, false, err
+	data, ok := streamFieldValue(line, "data")
+	if !ok {
+		return "", nil, false, nil
+	}
+	name := s.currentEvent
+	s.currentEvent = ""
+	raw := []byte(data)
+	if err := alcfGatewayStreamError(raw); err != nil {
+		return "", nil, false, err
+	}
+	var evt anthropicStreamEvent
+	if err := json.Unmarshal(raw, &evt); err != nil {
+		// Keep the existing text recovery behavior, but never authorize a
+		// tool in a damaged response.
+		if s.currentBlockType == "text" && len(s.pending) == 0 && name != "error" {
+			s.damagedText = true
+			return "", nil, false, nil
 		}
-		switch s.currentEvent {
-		case "message_start", "message_delta":
-			// message_start reports input tokens under message.usage;
-			// message_delta reports the final output tokens (and, on newer
-			// backends, restates the input) under a top-level usage. Merge so
-			// each event contributes the counts it carries.
-			s.usage = s.usage.MergedWith(UsageFromPayload([]byte(data)))
-			if s.model == "" {
-				s.model = ModelFromPayload([]byte(data))
+		return s.invalid("malformed event")
+	}
+	if name == "" {
+		name = evt.Type
+	}
+	if evt.Type != "" && evt.Type != name {
+		return s.invalid("event name and type disagree")
+	}
+	if len(evt.Error) > 0 && string(evt.Error) != "null" {
+		return s.invalid("provider error: " + formatOpenAIStreamError(evt.Error))
+	}
+	switch name {
+	case "error":
+		return s.invalid("provider error")
+	case "message_start", "message_delta":
+		if name == "message_start" {
+			if s.started || s.currentBlockType != "" || s.blockIndex != 0 || s.stopReason != "" {
+				return s.invalid("out of order message_start")
 			}
+			s.started = true
+		} else {
+			if s.currentBlockType != "" {
+				return s.invalid("message_delta before block stop")
+			}
+			if reason := evt.Delta.Reason; reason != "" {
+				if s.stopReason != "" && reason != s.stopReason {
+					return s.invalid("conflicting stop reasons")
+				}
+				s.stopReason = reason
+			}
+		}
+		// message_start reports input tokens under message.usage;
+		// message_delta reports the final output tokens (and, on newer
+		// backends, restates the input) under a top-level usage. Merge so
+		// each event contributes the counts it carries.
+		s.usage = s.usage.MergedWith(UsageFromPayload(raw))
+		if s.model == "" {
+			s.model = ModelFromPayload(raw)
+		}
 
-		case "content_block_start":
-			var blockStart struct {
-				ContentBlock struct {
-					Type      string `json:"type"`
-					ID        string `json:"id"`
-					Name      string `json:"name"`
-					Text      string `json:"text"`
-					Thinking  string `json:"thinking"`
-					Signature string `json:"signature"`
-					Data      string `json:"data"`
-				} `json:"content_block"`
+	case "content_block_start":
+		if s.currentBlockType != "" || s.stopReason != "" || evt.Index == nil || *evt.Index != s.blockIndex || evt.ContentBlock.Type == "" {
+			return s.invalid("out of order or malformed content_block_start")
+		}
+		s.currentBlockType = evt.ContentBlock.Type
+		s.currentBlockID = evt.ContentBlock.ID
+		s.currentText = evt.ContentBlock.Text
+		s.currentThinking = evt.ContentBlock.Thinking
+		s.currentSignature = evt.ContentBlock.Signature
+		s.currentData = evt.ContentBlock.Data
+		if s.currentBlockType == "text" && s.currentText != "" {
+			return s.currentText, nil, false, nil
+		}
+		if evt.ContentBlock.Type == "tool_use" {
+			s.currentToolName = evt.ContentBlock.Name
+			if s.currentBlockID == "" || s.currentToolName == "" {
+				return s.invalid("tool_use missing index, id or name")
 			}
-			if err := json.Unmarshal([]byte(data), &blockStart); err == nil {
-				s.currentBlockType = blockStart.ContentBlock.Type
-				s.currentBlockID = blockStart.ContentBlock.ID
-				s.currentText = blockStart.ContentBlock.Text
-				s.currentThinking = blockStart.ContentBlock.Thinking
-				s.currentSignature = blockStart.ContentBlock.Signature
-				s.currentData = blockStart.ContentBlock.Data
-				if blockStart.ContentBlock.Type == "tool_use" {
-					s.currentToolName = blockStart.ContentBlock.Name
-					s.partialInput = ""
-					s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
-						Type: ResponseStreamToolCallStart,
-						Text: blockStart.ContentBlock.Name,
-					})
+			if s.damagedText || s.toolIDs[s.currentBlockID] {
+				return s.invalid("damaged message or duplicate tool id")
+			}
+			if s.toolIDs == nil {
+				s.toolIDs = make(map[string]bool)
+			}
+			s.toolIDs[s.currentBlockID] = true
+			if raw := evt.ContentBlock.Input; len(raw) != 0 {
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(raw, &fields) != nil || fields == nil {
+					return s.invalid("tool input must be an object")
 				}
-				if blockStart.ContentBlock.Type == "thinking" || blockStart.ContentBlock.Type == "redacted_thinking" {
-					s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
-						Type:          ResponseStreamReasoningStart,
-						ReasoningType: blockStart.ContentBlock.Type,
-					})
-					if blockStart.ContentBlock.Thinking != "" {
-						s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
-							Type:          ResponseStreamReasoningDelta,
-							Text:          blockStart.ContentBlock.Thinking,
-							ReasoningType: blockStart.ContentBlock.Type,
-						})
-					}
+				if len(fields) != 0 {
+					s.startInput = raw
 				}
 			}
-
-		case "content_block_delta":
-			switch s.currentBlockType {
-			case "text":
-				var delta struct {
-					Delta struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
-					} `json:"delta"`
-				}
-				if err := json.Unmarshal([]byte(data), &delta); err == nil && delta.Delta.Type == "text_delta" {
-					s.currentText += delta.Delta.Text
-					return delta.Delta.Text, nil, false, nil
-				}
-			case "thinking", "redacted_thinking":
-				var delta struct {
-					Delta struct {
-						Type      string `json:"type"`
-						Thinking  string `json:"thinking"`
-						Signature string `json:"signature"`
-					} `json:"delta"`
-				}
-				if err := json.Unmarshal([]byte(data), &delta); err == nil {
-					switch delta.Delta.Type {
-					case "thinking_delta":
-						s.currentThinking += delta.Delta.Thinking
-						if delta.Delta.Thinking != "" {
-							s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
-								Type:          ResponseStreamReasoningDelta,
-								Text:          delta.Delta.Thinking,
-								ReasoningType: s.currentBlockType,
-							})
-						}
-					case "signature_delta":
-						s.currentSignature += delta.Delta.Signature
-					}
-				}
-			case "tool_use":
-				var delta struct {
-					Delta struct {
-						Type        string `json:"type"`
-						PartialJSON string `json:"partial_json"`
-					} `json:"delta"`
-				}
-				if err := json.Unmarshal([]byte(data), &delta); err == nil && delta.Delta.Type == "input_json_delta" {
-					s.partialInput += delta.Delta.PartialJSON
-				}
-			}
-
-		case "content_block_stop":
-			stoppedBlockType := s.currentBlockType
-			switch s.currentBlockType {
-			case "text":
-				if s.currentText != "" {
-					s.blocks = append(s.blocks, TextBlock{Text: s.currentText})
-				}
-			case "thinking":
-				if s.currentThinking != "" || s.currentSignature != "" {
-					raw, _ := json.Marshal(map[string]interface{}{
-						"type":      "thinking",
-						"thinking":  s.currentThinking,
-						"signature": s.currentSignature,
-					})
-					s.blocks = append(s.blocks, ReasoningBlock{
-						Provider:  "anthropic",
-						Type:      "thinking",
-						Text:      s.currentThinking,
-						Signature: s.currentSignature,
-						Raw:       raw,
-					})
-				}
-			case "redacted_thinking":
-				if s.currentData != "" {
-					raw, _ := json.Marshal(map[string]interface{}{
-						"type": "redacted_thinking",
-						"data": s.currentData,
-					})
-					s.blocks = append(s.blocks, ReasoningBlock{
-						Provider: "anthropic",
-						Type:     "redacted_thinking",
-						Raw:      raw,
-					})
-				}
-			case "tool_use":
-				if s.currentToolName == "" {
-					s.resetCurrentBlock()
-					return "", nil, false, nil
-				}
-				// Finalize tool call
-				toolCall := ToolCall{
-					ID:   s.currentBlockID,
-					Name: s.currentToolName,
-					Args: json.RawMessage(s.partialInput),
-				}
-				s.blocks = append(s.blocks, ToolUseBlock{
-					ID:    s.currentBlockID,
-					Name:  s.currentToolName,
-					Input: json.RawMessage(s.partialInput),
-				})
-				s.resetCurrentBlock()
-				return "", []ToolCall{toolCall}, false, nil
-			}
-			if stoppedBlockType == "thinking" || stoppedBlockType == "redacted_thinking" {
+			s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
+				Type: ResponseStreamToolCallStart,
+				Text: evt.ContentBlock.Name,
+			})
+		}
+		if evt.ContentBlock.Type == "thinking" || evt.ContentBlock.Type == "redacted_thinking" {
+			s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
+				Type:          ResponseStreamReasoningStart,
+				ReasoningType: evt.ContentBlock.Type,
+			})
+			if evt.ContentBlock.Thinking != "" {
 				s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
-					Type:          ResponseStreamReasoningEnd,
-					ReasoningType: stoppedBlockType,
+					Type:          ResponseStreamReasoningDelta,
+					Text:          evt.ContentBlock.Thinking,
+					ReasoningType: evt.ContentBlock.Type,
 				})
 			}
-			s.resetCurrentBlock()
+		}
 
-		case "message_stop":
-			// Stream is complete
+	case "content_block_delta":
+		if s.currentBlockType == "" || evt.Index == nil || *evt.Index != s.blockIndex {
+			return s.invalid("delta outside its content block")
+		}
+		delta := evt.Delta
+		switch s.currentBlockType {
+		case "text":
+			if delta.Type == "text_delta" {
+				s.currentText += delta.Text
+				return delta.Text, nil, false, nil
+			}
+		case "thinking", "redacted_thinking":
+			switch delta.Type {
+			case "thinking_delta":
+				s.currentThinking += delta.Thinking
+				if delta.Thinking != "" {
+					s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
+						Type: ResponseStreamReasoningDelta, ReasoningType: s.currentBlockType, Text: delta.Thinking,
+					})
+				}
+			case "signature_delta":
+				s.currentSignature += delta.Signature
+			}
+		case "tool_use":
+			if delta.Type != "input_json_delta" || delta.PartialJSON == nil {
+				return s.invalid("malformed tool argument delta")
+			}
+			s.partialInput.WriteString(*delta.PartialJSON)
+		}
+
+	case "content_block_stop":
+		if s.currentBlockType == "" || evt.Index == nil || *evt.Index != s.blockIndex {
+			return s.invalid("mismatched content block stop")
+		}
+		s.blockIndex++
+		stoppedBlockType := s.currentBlockType
+		switch s.currentBlockType {
+		case "text":
+			if s.currentText != "" {
+				s.blocks = append(s.blocks, TextBlock{Text: s.currentText})
+			}
+		case "thinking":
+			if s.currentThinking != "" || s.currentSignature != "" {
+				raw, _ := json.Marshal(map[string]interface{}{
+					"type":      "thinking",
+					"thinking":  s.currentThinking,
+					"signature": s.currentSignature,
+				})
+				s.blocks = append(s.blocks, ReasoningBlock{
+					Provider:  "anthropic",
+					Type:      "thinking",
+					Text:      s.currentThinking,
+					Signature: s.currentSignature,
+					Raw:       raw,
+				})
+			}
+		case "redacted_thinking":
+			if s.currentData != "" {
+				raw, _ := json.Marshal(map[string]interface{}{
+					"type": "redacted_thinking",
+					"data": s.currentData,
+				})
+				s.blocks = append(s.blocks, ReasoningBlock{
+					Provider: "anthropic",
+					Type:     "redacted_thinking",
+					Raw:      raw,
+				})
+			}
+		case "tool_use":
+			args := s.partialInput.String()
+			switch {
+			case strings.TrimSpace(args) == "":
+				args = "{}"
+				if s.startInput != nil {
+					args = string(s.startInput)
+				}
+			case s.startInput != nil:
+				return s.invalid("tool arguments in both start and delta")
+			case !json.Valid([]byte(args)) || !strings.HasPrefix(strings.TrimSpace(args), "{"):
+				return s.invalid("tool arguments must be a JSON object")
+			}
+			toolCall := ToolCall{
+				ID:   s.currentBlockID,
+				Name: s.currentToolName,
+				Args: json.RawMessage(args),
+			}
+			s.blocks = append(s.blocks, ToolUseBlock{
+				ID:    s.currentBlockID,
+				Name:  s.currentToolName,
+				Input: json.RawMessage(args),
+			})
+			s.pending = append(s.pending, toolCall)
+		}
+		if stoppedBlockType == "thinking" || stoppedBlockType == "redacted_thinking" {
+			s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
+				Type:          ResponseStreamReasoningEnd,
+				ReasoningType: stoppedBlockType,
+			})
+		}
+		s.resetCurrentBlock()
+
+	case "message_stop":
+		if evt.Type != "message_stop" || s.currentBlockType != "" {
+			return s.invalid("invalid message stop or unfinished block")
+		}
+		s.terminal = true
+		if s.IncompleteReason() != "" {
 			return "", nil, true, nil
 		}
+		if (len(s.pending) != 0) != (s.stopReason == "tool_use") {
+			return s.invalid("tool calls and stop reason disagree")
+		}
+		return "", s.pending, true, nil
 	}
 
 	return "", nil, false, nil
@@ -254,14 +361,18 @@ func (s *AnthropicStreamState) resetCurrentBlock() {
 	s.currentThinking = ""
 	s.currentSignature = ""
 	s.currentData = ""
-	s.partialInput = ""
+	s.partialInput.Reset()
+	s.startInput = nil
 }
 
 func (s *AnthropicStreamState) Blocks() []Block {
-	if len(s.blocks) == 0 {
-		return nil
+	blocks := append([]Block(nil), s.blocks...)
+	// A disconnect can leave an unfinished text block after a completed
+	// tool block. Preserve the text when completion strips the pending call.
+	if s.currentBlockType == "text" && s.currentText != "" {
+		blocks = append(blocks, TextBlock{Text: s.currentText})
 	}
-	return append([]Block(nil), s.blocks...)
+	return blocks
 }
 
 func (s *AnthropicStreamState) drainResponseStreamEvents() []ResponseStreamEvent {

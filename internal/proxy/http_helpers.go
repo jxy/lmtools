@@ -67,6 +67,11 @@ func (s *Server) readRequestBody(r *http.Request) ([]byte, error) {
 	if err != nil && isBodySizeLimitError(err) {
 		return nil, newRequestTooLargeError(maxSize, r.ContentLength)
 	}
+	if err == nil {
+		if log := requestAttempts(r.Context()); log != nil {
+			log.setBody(body)
+		}
+	}
 	return body, err
 }
 
@@ -118,7 +123,14 @@ func (s *Server) doJSON(
 	}
 
 	// Parse response
-	warnUnknownFields(ctx, body, respBody, name+" response")
+	if native, ok := respBody.(*AnthropicResponse); ok {
+		// Keep the bytes we already own. In particular, decoding a tool's
+		// input into map[string]any would round integers larger than 2^53.
+		native.source = body
+		warnUnknownFieldsWithDisposition(ctx, body, respBody, name+" response", "preserved for Messages clients, ignored during conversion")
+	} else {
+		warnUnknownFields(ctx, body, respBody, name+" response")
+	}
 	if err := json.Unmarshal(body, respBody); err != nil {
 		return fmt.Errorf("parse %s response: %w", name, err)
 	}

@@ -560,6 +560,12 @@ For native Argo the model *after mapping* selects the route.
 
 `-argo-legacy` selects Argo's legacy endpoints for all chat models.
 
+At INFO the proxy logs one `provider_attempt` record for each upstream
+HTTP attempt, including retries. With `-log-format json` the log's `message`
+contains that label followed by JSON. Group by `request_id` within a proxy
+process and sort by `attempt`. The [attempt fields](docs/api-support-matrix.md#provider-attempts)
+include timing, completion, and token counts when available.
+
 ### apiproxy flags
 
 Connection flags, including `-chat-completions`, are shared with `lmc`.
@@ -568,7 +574,7 @@ Connection flags, including `-chat-completions`, are shared with `lmc`.
 | Flag | Effect |
 | --- | --- |
 | `-host ADDRESS` | Bind to this address (default `127.0.0.1`). |
-| `-port N` | Listen on this port (default `8082`). |
+| `-port N` | Listen on this port (default `8082`). Use `0` to choose a free port and report it at INFO. |
 | `-model-map REGEX=MODEL_NAME` | Add an ordered model mapping. Repeat for more rules. |
 | `-sessions-dir DIR` | Store converted Responses and conversations here. Give each proxy process its own directory, separate from `lmc`. |
 | `-max-request-body-size N` | Limit incoming bodies in MB (default `512`, each MB is 1,048,576 bytes). |

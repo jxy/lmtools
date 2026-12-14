@@ -330,3 +330,57 @@ func postCountTokens(t *testing.T, server http.Handler, body string) AnthropicTo
 	}
 	return resp
 }
+
+func TestMessagesCountOptionsAndSource(t *testing.T) {
+	for _, provider := range []string{"anthropic", "argo"} {
+		t.Run(provider, func(t *testing.T) {
+			const request = `{"model":"claude-mock","messages":[{"role":"user","content":"count this"}],"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"high"},"tool_choice":{"type":"auto"}}`
+			for _, status := range []int{200, 404} {
+				tr := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					data, err := io.ReadAll(r.Body)
+					if err != nil {
+						return nil, err
+					}
+					if err := compareCanonicalJSONBytes([]byte(request), data); err != nil {
+						t.Error(err)
+					}
+					if r.Header.Get("anthropic-beta") != "mock-beta" {
+						t.Error("beta missing")
+					}
+					return jsonRoundTripResponse(status, AnthropicTokenCountResponse{InputTokens: 91}), nil
+				})
+				cfg := &Config{Provider: provider, ArgoUser: "mock", ProviderKeySet: ProviderKeySet{AnthropicAPIKey: "mock"}, ProviderURL: "http://example.invalid/v1", SessionsDir: t.TempDir()}
+				client := retry.NewClientWithTransport(time.Second, 0, &retryLoggerAdapter{ctx: t.Context()}, extractRequestLogger, tr)
+				server := NewTestServerDirectWithClient(t, cfg, client)
+				r := httptest.NewRequest("POST", "/v1/messages/count_tokens", bytes.NewBufferString(request))
+				r.Header.Set("anthropic-beta", "mock-beta")
+				w := httptest.NewRecorder()
+				server.ServeHTTP(w, r)
+				want := "provider"
+				if status == 404 {
+					want = "estimated"
+				}
+				if w.Code != 200 || w.Header().Get("X-Lmtools-Token-Count") != want {
+					t.Fatalf("upstream status %d: %d %v, %s", status, w.Code, w.Header(), w.Body)
+				}
+			}
+		})
+	}
+}
+
+func TestNativeCountRequiresAnExplicitNonnegativeInteger(t *testing.T) {
+	for _, s := range []string{`{}`, `null`, `{"input_tokens":null}`, `{"input_tokens":-1}`, `{"input_tokens":0}`} {
+		var n nativeCount
+		if err := json.Unmarshal([]byte(s), &n); err != nil {
+			t.Fatal(err)
+		}
+		count, err := n.checked()
+		if s == `{"input_tokens":0}` {
+			if err != nil || count.InputTokens != 0 {
+				t.Fatalf("zero count: %v %v", count, err)
+			}
+		} else if err == nil {
+			t.Errorf("invalid count accepted: %s", s)
+		}
+	}
+}

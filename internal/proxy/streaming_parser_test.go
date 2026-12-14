@@ -712,7 +712,7 @@ func TestParseAnthropicStream_WarnsOnUnknownFieldsAndEvents(t *testing.T) {
 	})
 
 	for _, want := range []string{
-		`Unknown JSON fields in Anthropic stream message_start (ignored): message.usage.mystery_usage`,
+		`Unknown JSON fields in Anthropic stream message_start (forwarded to the client): message.usage.mystery_usage`,
 		`Unknown Anthropic SSE event type "weird_event" ignored`,
 	} {
 		if !strings.Contains(logs, want) {

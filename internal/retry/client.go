@@ -191,6 +191,7 @@ func (c *Client) retryer(provider string) *Retryer {
 // GetHTTPClient().Do instead.
 func (c *Client) Do(ctx context.Context, req *http.Request, provider string) (*http.Response, error) {
 	retryer := c.retryer(provider)
+	client := c.forRequest(ctx, provider)
 
 	// For requests without body or small bodies, we can retry
 	// For large bodies, we should not buffer in memory
@@ -225,7 +226,7 @@ func (c *Client) Do(ctx context.Context, req *http.Request, provider string) (*h
 			// Large body without GetBody: single attempt only (can't retry)
 			// This is a limitation when GetBody is not available
 			reportProgress(ctx, Progress{Attempt: 1, Total: 1})
-			return c.client.Do(req)
+			return client.Do(req)
 		}
 	}
 
@@ -253,7 +254,7 @@ func (c *Client) Do(ctx context.Context, req *http.Request, provider string) (*h
 			}
 		}
 
-		resp, err := c.client.Do(reqClone)
+		resp, err := client.Do(reqClone)
 		if err != nil || !c.streamStartErrors || attempts > retryer.config.MaxRetries {
 			return resp, err
 		}

@@ -249,7 +249,7 @@ func (s *Server) rewriteResponsesStreamData(data, mappedModel, visibleModel stri
 		return data
 	}
 	changed := false
-	if _, ok := decoded["model"]; ok {
+	if model, ok := decoded["model"]; ok && model != visibleModel {
 		decoded["model"] = visibleModel
 		changed = true
 	}
@@ -257,7 +257,7 @@ func (s *Server) rewriteResponsesStreamData(data, mappedModel, visibleModel stri
 		s.registerResponsesModelAlias(id, mappedModel, visibleModel)
 	}
 	if response, ok := decoded["response"].(map[string]interface{}); ok {
-		if _, ok := response["model"]; ok {
+		if model, ok := response["model"]; ok && model != visibleModel {
 			response["model"] = visibleModel
 			changed = true
 		}
@@ -279,18 +279,22 @@ func rewriteResponsesBodyModel(body []byte, originalModel string) []byte {
 	if originalModel == "" {
 		return body
 	}
-	return rewriteResponsesTopLevelModel(body, originalModel, false)
+	return rewriteTopLevelModel(body, originalModel, false)
 }
 
-func rewriteResponsesTopLevelModel(body []byte, model string, addIfMissing bool) []byte {
-	var decoded map[string]interface{}
-	if err := json.Unmarshal(body, &decoded); err != nil {
+func rewriteTopLevelModel(body []byte, model string, addIfMissing bool) []byte {
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(body, &decoded); err != nil || decoded == nil {
 		return body
 	}
 	if _, ok := decoded["model"]; !ok && !addIfMissing {
 		return body
 	}
-	decoded["model"] = model
+	encoded, err := json.Marshal(model)
+	if err != nil || bytes.Equal(decoded["model"], encoded) {
+		return body
+	}
+	decoded["model"] = encoded
 	updated, err := json.Marshal(decoded)
 	if err != nil {
 		return body
