@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"lmtools/internal/core"
+	"lmtools/internal/session"
 	"strings"
 	"time"
 )
@@ -13,6 +14,7 @@ import (
 // stands: the session its messages go to, the message it continues after,
 // and the conversation items its history leaves out.
 type openAIResponsesStateContext struct {
+	Origin, SavedOrigin session.Origin
 	// Session is the session number; empty until the request has one.
 	Session string
 	// Base is the message the request continues after; empty for the
@@ -116,15 +118,17 @@ func (s *Server) prepareOpenAIResponsesState(ctx context.Context, req *OpenAIRes
 		return nil, typed, err
 	}
 	if stateCtx.Session == "" && mode.writable() {
-		if stateCtx.Session, err = s.responsesState.createSession(ctx); err != nil {
+		if stateCtx.Session, stateCtx.Origin, err = s.responsesState.createSession(ctx); err != nil {
 			return nil, typed, err
 		}
 	}
 	if stateCtx.Session != "" {
-		history, err := s.responsesState.history(stateCtx.Session, stateCtx.Base, stateCtx.HiddenItems)
+		h, origin, err := s.responsesState.store.HistoryAt(session.Ref{Session: stateCtx.Session, Message: stateCtx.Base}, stateCtx.Origin)
 		if err != nil {
 			return nil, typed, err
 		}
+		stateCtx.Origin = origin
+		history := withoutItems(h, stateCtx.HiddenItems)
 		stateCtx.History = history
 		typed.Messages = append(append([]core.TypedMessage{}, history...), typed.Messages...)
 	}
@@ -173,6 +177,7 @@ func (s *Server) loadOpenAIResponsesPreviousState(req *OpenAIResponsesRequest, s
 		return fmt.Errorf("previous_response_id %q has no stored conversation", req.PreviousResponseID)
 	}
 	stateCtx.Previous = prev
+	stateCtx.Origin = prev.Origin
 	stateCtx.Session, stateCtx.Base = prev.Session, prev.MessageID
 	stateCtx.HiddenItems = append([]storedItem(nil), prev.HiddenItems...)
 	if stateCtx.Instructions == "" {
@@ -200,6 +205,7 @@ func (s *Server) prepareOpenAIResponsesConversationForRequest(ctx context.Contex
 	}
 	if stateCtx.Previous == nil {
 		stateCtx.Session, stateCtx.Base = conv.Session, conv.Head
+		stateCtx.Origin = conv.Origin
 	}
 	for _, item := range conv.DeletedItems {
 		stateCtx.HiddenItems = appendUniqueItem(stateCtx.HiddenItems, item)
@@ -294,7 +300,8 @@ func (s *Server) commitOpenAIResponsesStateWithBlocks(ctx context.Context, state
 		messages = append(messages, core.TypedMessage{Role: string(core.RoleAssistant), Blocks: core.ReplyBlocks(reply)})
 	}
 	cutShort := resp.Status == "incomplete" || resp.Status == "failed"
-	last, err := s.responsesState.appendMessages(ctx, stateCtx.Session, stateCtx.Base, messages, originalModel, cutShort)
+	last, origin, err := s.responsesState.appendMessages(ctx, stateCtx.Session, stateCtx.Base, stateCtx.Origin, messages, originalModel, cutShort)
+	stateCtx.SavedOrigin = origin
 	if err != nil {
 		return err
 	}
@@ -326,6 +333,9 @@ func (s *Server) publishOpenAIResponseLocked(ctx context.Context, stateCtx *open
 			if responseChangeForTest != nil {
 				responseChangeForTest()
 			}
+			if _, err := s.responsesState.store.CheckOrigin(session.Ref{Session: stateCtx.Session, Message: last}, stateCtx.SavedOrigin); err != nil {
+				return err
+			}
 			if err := s.saveOpenAIResponsesRecordLocked(stateCtx, req, resp, originalModel, last, raw); err != nil {
 				return err
 			}
@@ -348,6 +358,7 @@ func (s *Server) saveOpenAIResponsesRecordLocked(stateCtx *openAIResponsesStateC
 		PreviousResponseID: req.PreviousResponseID,
 		Session:            stateCtx.Session,
 		MessageID:          last,
+		Origin:             stateCtx.SavedOrigin,
 		HiddenItems:        stateCtx.HiddenItems,
 		CreatedAt:          resp.CreatedAt,
 		CompletedAt:        time.Now().Unix(),
@@ -401,13 +412,14 @@ func (s *Server) advanceOpenAIResponsesConversationLocked(stateCtx *openAIRespon
 	if !ok || conv.Deleted {
 		return errResponsesConversationDeleted
 	}
-	if conv.Generation != stateCtx.ConversationGeneration || conv.Session != stateCtx.Session || conv.Head != stateCtx.Base {
+	if conv.Generation != stateCtx.ConversationGeneration || conv.Session != stateCtx.Session || conv.Head != stateCtx.Base || conv.Origin != (session.Origin{}) && conv.Origin != stateCtx.Origin {
 		return nil
 	}
 	if stateCtx.Previous != nil && stateCtx.Previous.ID != conv.LastResponseID {
 		return nil
 	}
 	conv.Head = last
+	conv.Origin = stateCtx.SavedOrigin
 	conv.LastResponseID = responseID
 	if stateCtx.Conversation.Metadata != nil {
 		conv.Metadata = cloneStringInterfaceMap(stateCtx.Conversation.Metadata)

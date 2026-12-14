@@ -232,7 +232,7 @@ func (s *Server) conversationItemsForRecord(_ context.Context, conv *conversatio
 	if conv == nil {
 		return nil, nil, fmt.Errorf("conversation is nil")
 	}
-	h, err := s.responsesState.store.History(session.Ref{Session: conv.Session, Message: conv.Head})
+	h, _, err := s.responsesState.store.HistoryAt(session.Ref{Session: conv.Session, Message: conv.Head}, conv.Origin)
 	if err != nil {
 		return nil, nil, err
 	}

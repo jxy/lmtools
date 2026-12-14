@@ -49,13 +49,14 @@ type responsesState struct {
 }
 
 type responseRecord struct {
-	Version            int    `json:"version"`
-	ID                 string `json:"id"`
-	Object             string `json:"object"`
-	Status             string `json:"status"`
-	Model              string `json:"model"`
-	ConversationID     string `json:"conversation_id,omitempty"`
-	PreviousResponseID string `json:"previous_response_id,omitempty"`
+	Origin             session.Origin `json:"origin,omitzero"`
+	Version            int            `json:"version"`
+	ID                 string         `json:"id"`
+	Object             string         `json:"object"`
+	Status             string         `json:"status"`
+	Model              string         `json:"model"`
+	ConversationID     string         `json:"conversation_id,omitempty"`
+	PreviousResponseID string         `json:"previous_response_id,omitempty"`
 	// Session and MessageID name where the response ends in the stored
 	// conversation: its last message, or the message it continued when it
 	// saved none. A request that continues the response appends after it.
@@ -79,9 +80,10 @@ type responseRecord struct {
 }
 
 type conversationRecord struct {
-	Version int    `json:"version"`
-	ID      string `json:"id"`
-	Object  string `json:"object"`
+	Origin  session.Origin `json:"origin,omitzero"`
+	Version int            `json:"version"`
+	ID      string         `json:"id"`
+	Object  string         `json:"object"`
 	// Session holds the conversation's messages, and Head is its last one;
 	// an empty Head is the session root.
 	Session string `json:"session"`
@@ -134,38 +136,28 @@ func (s *responsesState) ensure() error {
 	return nil
 }
 
-// createSession makes an empty session and returns its number. The first
+// createSession makes an empty session and returns its number and identity. The first
 // one in a directory that holds sessions from an older apiproxy says how to
 // clear them away.
-func (s *responsesState) createSession(ctx context.Context) (string, error) {
+func (s *responsesState) createSession(ctx context.Context) (string, session.Origin, error) {
 	if err := s.ensure(); err != nil {
-		return "", err
+		return "", session.Origin{}, err
 	}
 	info, old, err := s.store.Create(ctx)
 	if err != nil {
-		return "", err
+		return "", session.Origin{}, err
 	}
 	if old > 0 {
 		logger.From(ctx).Warnf("%s holds %d sessions written by an older apiproxy, which this version cannot read; their response and conversation IDs return not found. Move the numbered directories out of %s, or delete them.", s.root, old, s.root)
 	}
-	return info.Number, nil
-}
-
-// history returns the stored conversation through message base of session
-// number, without the conversation items in hidden.
-func (s *responsesState) history(number, base string, hidden []storedItem) ([]core.TypedMessage, error) {
-	h, err := s.store.History(session.Ref{Session: number, Message: base})
-	if err != nil {
-		return nil, err
-	}
-	return withoutItems(h, hidden), nil
+	return info.Number, session.Origin{Identity: info.Identity}, nil
 }
 
 // appendMessages saves messages as a chain after message base of session
 // number and returns the last message saved, or base when it saved none. A
 // reply that was cut short, the last message when cutShort is set, is
 // marked incomplete.
-func (s *responsesState) appendMessages(ctx context.Context, number, base string, messages []core.TypedMessage, model string, cutShort bool) (string, error) {
+func (s *responsesState) appendMessages(ctx context.Context, number, base string, origin session.Origin, messages []core.TypedMessage, model string, cutShort bool) (string, session.Origin, error) {
 	entries := make([]session.Entry, 0, len(messages))
 	for _, msg := range messages {
 		entries = append(entries, typedMessageEntry(msg, model))
@@ -173,11 +165,20 @@ func (s *responsesState) appendMessages(ctx context.Context, number, base string
 	if n := len(entries); cutShort && n > 0 && entries[n-1].Role == core.RoleAssistant {
 		entries[n-1].Incomplete = true
 	}
-	committed, err := s.store.Append(ctx, session.Ref{Session: number, Message: base}, entries...)
+	at := session.Ref{Session: number, Message: base}
+	if origin == (session.Origin{}) || len(entries) == 0 {
+		var err error
+		origin, err = s.store.CheckOrigin(at, origin)
+		if err != nil {
+			return "", session.Origin{}, err
+		}
+	}
+	committed, err := s.store.AppendAt(ctx, at, origin, entries...)
 	if len(committed) > 0 {
 		base = committed[len(committed)-1].ID
+		origin.Revision = committed[len(committed)-1].Revision
 	}
-	return base, err
+	return base, origin, err
 }
 
 // typedMessageEntry is msg as a stored message, with the tool record its
@@ -204,18 +205,18 @@ func (s *responsesState) createConversation(ctx context.Context, metadata map[st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	number, err := s.createSession(ctx)
+	number, origin, err := s.createSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if err != nil {
-			if cleanup := s.store.Delete(context.WithoutCancel(ctx), session.Ref{Session: number}); cleanup != nil {
+			if cleanup := s.store.Delete(context.WithoutCancel(ctx), session.Ref{Session: origin.Identity}); cleanup != nil {
 				logger.From(ctx).Warnf("Failed to delete session %s of a conversation that was not created: %v", number, cleanup)
 			}
 		}
 	}()
-	head, err := s.appendMessages(ctx, number, "", items, "", false)
+	head, origin, err := s.appendMessages(ctx, number, "", origin, items, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +226,7 @@ func (s *responsesState) createConversation(ctx context.Context, metadata map[st
 		ID:           generateUUID("conv_"),
 		Object:       "conversation",
 		Session:      number,
+		Origin:       origin,
 		Head:         head,
 		CreatedAt:    now,
 		UpdatedAt:    now,

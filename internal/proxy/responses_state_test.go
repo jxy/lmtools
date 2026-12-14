@@ -11,6 +11,7 @@ import (
 	"lmtools/internal/constants"
 	"lmtools/internal/core"
 	"lmtools/internal/retry"
+	"lmtools/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -163,11 +164,11 @@ func TestOpenAIResponsesReasoningInputRoundTrip(t *testing.T) {
 func TestOpenAIResponsesStatePreparationPreviousResponseHistoryMatchesReadOnly(t *testing.T) {
 	ctx := context.Background()
 	server := NewMinimalTestServer(t, &Config{SessionsDir: t.TempDir()})
-	sess, err := server.responsesState.createSession(ctx)
+	sess, _, err := server.responsesState.createSession(ctx)
 	if err != nil {
 		t.Fatalf("createSession() error = %v", err)
 	}
-	last, err := server.responsesState.appendMessages(ctx, sess, "", []core.TypedMessage{
+	last, _, err := server.responsesState.appendMessages(ctx, sess, "", session.Origin{}, []core.TypedMessage{
 		core.NewTextMessage(string(core.RoleUser), "hello"),
 		core.NewTextMessage(string(core.RoleAssistant), "answer"),
 	}, "claude-test", false)
@@ -410,7 +411,7 @@ func TestOpenAIResponsesBackgroundCommitRequiresActiveRecordBeforeSessionAppend(
 	}
 	client := retry.NewClientForTesting(10*time.Second, 0, &retryLoggerAdapter{ctx: context.Background()}, extractRequestLogger)
 	server := NewTestServerDirectWithClient(t, config, client)
-	sess, err := server.responsesState.createSession(context.Background())
+	sess, _, err := server.responsesState.createSession(context.Background())
 	if err != nil {
 		t.Fatalf("createSession() error = %v", err)
 	}
@@ -731,11 +732,12 @@ func TestConversationHistoryDeletionPreservesHiddenReasoningWithRemainingVisible
 			},
 		},
 	}
-	head, err := server.responsesState.appendMessages(context.Background(), conv.Session, conv.Head, []core.TypedMessage{msg}, "claude-test", false)
+	head, origin, err := server.responsesState.appendMessages(context.Background(), conv.Session, conv.Head, conv.Origin, []core.TypedMessage{msg}, "claude-test", false)
 	if err != nil {
 		t.Fatalf("appendMessages() error = %v", err)
 	}
 	conv.Head = head
+	conv.Origin = origin
 
 	conv.DeletedItems = []storedItem{{Message: head, Item: 0}}
 	history, err := server.responsesState.history(conv.Session, conv.Head, conv.DeletedItems)

@@ -48,6 +48,12 @@ func (s *Store) contentPath(at Ref) string {
 // message. Append returns the messages it committed, beside any error, so a
 // caller can say where a failed batch stopped.
 func (s *Store) Append(ctx context.Context, at Ref, entries ...Entry) ([]Message, error) {
+	return s.AppendAt(ctx, at, Origin{}, entries...)
+}
+
+// AppendAt checks the saved origin under the session lock before reserving
+// any IDs. A nonzero origin also requests a revision on the appended messages.
+func (s *Store) AppendAt(ctx context.Context, at Ref, expected Origin, entries ...Entry) ([]Message, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
@@ -60,10 +66,16 @@ func (s *Store) Append(ctx context.Context, at Ref, entries ...Entry) ([]Message
 		if err != nil {
 			return err
 		}
+		origin := Origin{Identity: record.Identity}
 		if at.Message != "" {
-			if _, err := s.Message(at); err != nil {
+			m, err := s.Message(at)
+			if err != nil {
 				return err
 			}
+			origin.Revision = m.Revision
+		}
+		if expected != (Origin{}) && expected != origin {
+			return fmt.Errorf("%s: %w", at, ErrReplaced)
 		}
 		first, err := s.firstFreeID(at, record.Next, len(entries))
 		if err != nil {
@@ -97,6 +109,9 @@ func (s *Store) Append(ctx context.Context, at Ref, entries ...Entry) ([]Message
 				ID: formatID(first + uint64(i)), Parent: parent, Role: entry.Role, Time: entry.Time,
 				Model: entry.Model, Incomplete: entry.Incomplete,
 				Settings: entry.Settings, Pin: entry.Pin, Receipt: entry.Receipt, Usage: entry.Usage, Prefix: entry.Prefix,
+			}
+			if expected != (Origin{}) {
+				m.Revision = newIdentity()
 			}
 			if m.Time.IsZero() {
 				m.Time = time.Now().UTC()

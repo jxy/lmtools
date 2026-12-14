@@ -4,6 +4,7 @@ import (
 	"context"
 	"lmtools/internal/core"
 	"lmtools/internal/logger"
+	"lmtools/internal/session"
 	"net/http"
 	"strings"
 )
@@ -194,17 +195,18 @@ func (s *Server) appendOpenAIConversationItems(ctx context.Context, w http.Respo
 	var appendErr error
 	beforeItemCount := 0
 	_, ok, err := s.responsesState.updateConversation(ctx, id, func(conv *conversationRecord) (bool, error) {
-		before, err := s.responsesState.history(conv.Session, conv.Head, nil)
+		h, origin, err := s.responsesState.store.HistoryAt(session.Ref{Session: conv.Session, Message: conv.Head}, conv.Origin)
 		if err != nil {
 			return false, err
 		}
-		beforeItemCount = len(core.OpenAIResponsesInput(before))
-		head, err := s.responsesState.appendMessages(ctx, conv.Session, conv.Head, messages, "", false)
+		beforeItemCount = len(core.OpenAIResponsesInput(h.Typed()))
+		head, origin, err := s.responsesState.appendMessages(ctx, conv.Session, conv.Head, origin, messages, "", false)
 		if err != nil {
 			appendErr = err
 			return false, err
 		}
 		conv.Head = head
+		conv.Origin = origin
 		return true, nil
 	})
 	switch {

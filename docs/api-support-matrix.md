@@ -347,6 +347,11 @@ passes `top_k` separately to the Google renderer, and Responses handles
   polling and cancellation, including with `store:false`. Combining
   background execution with `stream:true` on a converted route returns
   HTTP 400.
+- New local records bind a session number and message ID to their
+  session identity and message revision. Replacing the session or
+  reusing its message numbers after a restore makes a continuation fail.
+  Older records without these fields still resolve by number and ID.
+  Each new continuation records the identity it read.
 - `previous_response_id` reloads a completed response's history, preserving
   `reasoning`, `function_call`, and `function_call_output` items in order for
   tool-call follow-ups. Stored Chat reasoning goes back to a Chat backend

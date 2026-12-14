@@ -12,8 +12,9 @@ import (
 // Message is the metadata of a stored message. Its content is stored apart,
 // so walking a tree reads only metadata.
 type Message struct {
-	Prefix *core.PromptPrefix `json:"prefix,omitempty"`
-	ID     string             `json:"id"`
+	Revision string             `json:"revision,omitempty"`
+	Prefix   *core.PromptPrefix `json:"prefix,omitempty"`
+	ID       string             `json:"id"`
 	// Parent is the message this one follows, or empty when it follows the
 	// session itself.
 	Parent     string    `json:"parent"`
