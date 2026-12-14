@@ -417,7 +417,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-auto-approve` | Approve calls still undecided by the rule files. |
 | `-tool-non-interactive` | Apply the approval policy without prompting. |
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
-| `-max-tool-rounds N` | Allow `64` rounds by default. At the limit a terminal user can grant another block. |
+| `-max-tool-rounds N` | Allow `64` rounds by default. At the limit, grant another block in the terminal or [resume saved calls](docs/tool-approval.md#recovering-a-tool-round). |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
 | `-round-info MODE` | After a tool batch, show the model round and estimated context usage (`brief`), include run totals and time (`full`, default), or omit this line (`off`). |
 | `-prompt-cache MODE` | Messages tools, resumes and REPL sessions request caching by default (`auto`). Use `off`, `1h`, `block` for a last-block marker, or `previous` for the automatic marker plus the previous round. Gateway support and billing vary. |

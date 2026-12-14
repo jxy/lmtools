@@ -190,6 +190,11 @@ When a process stops with calls pending, resume with the same tools,
 including the configuration for any MCP server it needs. `lmc` resolves
 each pending call before it sends a follow-up to the provider.
 
+At the round limit, the error gives the exact `-resume` position of the
+pending calls. Supply empty input and the same tools. The next run starts
+a fresh round count. With `-no-session` there is no saved position. Use
+`-max-tool-rounds` to set the limit when starting a new run.
+
 | Recorded state | What happens on resume |
 | --- | --- |
 | Finished | The saved outcome is reused. |

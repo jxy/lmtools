@@ -202,6 +202,7 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	}
 	if sess != nil {
 		execCfg.Journal = env.store.Journal()
+		execCfg.ResumeRef = func() string { return sess.Ref().String() }
 	}
 
 	return core.ToolContext{

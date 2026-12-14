@@ -967,3 +967,50 @@ func TestMatrixCutUsesTheProvidersInputCount(t *testing.T) {
 		t.Fatalf("%d replies saved, want the tool call and the answer", replies)
 	}
 }
+
+func TestMatrixRoundLimitRecovery(t *testing.T) {
+	for _, persistent := range []bool{true, false} {
+		t.Run(fmt.Sprintf("session=%v", persistent), func(t *testing.T) {
+			m := newMatrix(t)
+			counter := filepath.Join(t.TempDir(), "calls")
+			flags := []string{"-no-stream", "-tool", "-tool-auto-approve", "-tool-non-interactive", "-max-tool-rounds", "1"}
+			if !persistent {
+				flags = append(flags, "-no-session")
+			}
+			for _, id := range []string{"first", "pending"} {
+				args, err := json.Marshal(map[string]any{"command": []string{"sh", "-c", `echo "$1" >> "$2"`, "sh", id, counter}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				m.replies = append(m.replies, func() (map[string]any, int) {
+					return map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+						"id": id, "type": "function",
+						"function": map[string]any{"name": "universal_command", "arguments": string(args)},
+					}}}, http.StatusOK
+				})
+			}
+			_, stderr, err := m.run("run both", flags...)
+			if err == nil || m.requests() != 2 {
+				t.Fatalf("wanted the round limit after two replies, got %v %s", err, stderr)
+			}
+			requireContains(t, stderr, "reached maximum tool execution rounds (1)")
+			if data, err := os.ReadFile(counter); err != nil || string(data) != "first\n" {
+				t.Fatalf("before resume %q %v", data, err)
+			}
+			if !persistent {
+				requireLacks(t, stderr, "-resume")
+				requireContains(t, stderr, "-max-tool-rounds")
+				return
+			}
+			match := regexp.MustCompile(`-resume ([0-9a-f]+/[0-9a-f]+) `).FindStringSubmatch(stderr)
+			if match == nil {
+				t.Fatalf("missing resume position in %s", stderr)
+			}
+			requireContains(t, stderr, "same tools", "empty input")
+			m.ok("", append(flags, "-resume", match[1])...)
+			if data, err := os.ReadFile(counter); err != nil || string(data) != "first\npending\n" || m.requests() != 3 {
+				t.Fatalf("after resume %q %v, %d requests", data, err, m.requests())
+			}
+		})
+	}
+}

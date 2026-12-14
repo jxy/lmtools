@@ -160,6 +160,9 @@ type ToolChoice struct {
 
 // ToolExecutionConfig contains configuration for tool execution
 type ToolExecutionConfig struct {
+	// ResumeRef reads the saved position after the latest round. A run
+	// without a persistent session leaves it nil.
+	ResumeRef func() string
 	RoundLine func(int, Response, []ToolResult) string
 	Store     SessionStore // Session storage abstraction
 	// Send logs a tool round's request, with body its bytes, and sends it,
@@ -289,7 +292,11 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 				return finish(err)
 			}
 			if !approved {
-				return finish(fmt.Errorf("reached maximum tool execution rounds (%d)", maxRounds))
+				hint := "use -max-tool-rounds to set the limit for a new run"
+				if ref := tc.ExecCfg.ResumeRef; ref != nil {
+					hint = fmt.Sprintf("use -resume %s with the same tools and empty input to process pending calls under the usual approval rules", ref())
+				}
+				return finish(fmt.Errorf("reached maximum tool execution rounds (%d). %s", maxRounds, hint))
 			}
 		}
 
