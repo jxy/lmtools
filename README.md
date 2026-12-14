@@ -419,6 +419,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
 | `-max-tool-rounds N` | Allow `64` rounds by default. At the limit a terminal user can grant another block. |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
+| `-prompt-cache MODE` | Messages tools, resumes and REPL sessions request caching by default (`auto`). Use `off`, `1h`, `block` for a last-block marker, or `previous` for the automatic marker plus the previous round. Gateway support and billing vary. |
 | `-tool-shown-bytes N` | Show at most N bytes of output (default 40,000), bounded by the capture limit. Long results include both ends and a path to the saved capture. |
 | `-tool-max-output-bytes N` | Capture up to N bytes per command. `0` uses the 1 MiB default. The maximum is 100 MiB. |
 | `-timeout DURATION` | Set the HTTP request timeout (default `10m`). |

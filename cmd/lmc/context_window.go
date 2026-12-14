@@ -100,6 +100,7 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 	ask := func(ctx context.Context, instructions, source string, measure bool) (core.Response, error) {
 		writer := opts
 		writer.Window = nil
+		writer.PromptCache = "off"
 		writer.RunFacts = ""
 		writer.ToolEnabled = false
 		writer.MCP = nil
@@ -151,6 +152,7 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 	}
 	e.CountMessages = func(ctx context.Context, messages []core.TypedMessage) (int, error) {
 		counter := opts
+		counter.PromptCache = "off"
 		counter.StreamChat = false
 		counter.MaxTokens = 64
 		counter.JSONMode = false

@@ -18,6 +18,7 @@ import (
 )
 
 type Config struct {
+	PromptCache    string
 	ToolShownBytes int
 	Context        contextcfg.Binding
 	// Tool execution settings
@@ -209,6 +210,7 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.BoolVar(&cfg.ToolNonInteractive, "tool-non-interactive", false, "never prompt; with a whitelist, deny non-matching commands")
 	fs.IntVar(&cfg.MaxToolRounds, "max-tool-rounds", core.DefaultMaxToolRounds, "tool execution rounds per block before interactive confirmation")
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
+	fs.StringVar(&cfg.PromptCache, "prompt-cache", "", "Messages prompt caching: auto, off, block, previous, 1h")
 	fs.IntVar(&cfg.ToolShownBytes, "tool-shown-bytes", core.DefaultShownBytes, "maximum output bytes shown per tool result")
 	fs.IntVar(&cfg.ToolMaxOutputBytes, "tool-max-output-bytes", int(core.DefaultMaxOutputSize), "maximum captured output bytes per command")
 	fs.Var(mcpConfigFlag{paths: &cfg.MCPConfigPaths}, "mcp-config", "path to an mcpServers JSON file whose servers' tools are advertised beside the built-in ones; implies -tool; repeatable")
@@ -304,26 +306,26 @@ func (c Config) RequestOptions() core.RequestOptions {
 	}
 
 	opts := core.RequestOptions{
-		Context:               c.Context,
-		User:                  c.ArgoUser,
-		Model:                 c.Model,
-		Developer:             c.Developer,
-		Env:                   argoEnv,
-		ArgoLegacy:            c.ArgoLegacy,
-		Embed:                 c.Embed,
-		StreamChat:            c.StreamChat,
-		Provider:              c.Provider,
-		ProviderURL:           c.ProviderURL,
-		APIKeyFile:            c.APIKeyFile,
-		Effort:                c.Effort,
-		ReasoningMode:         c.ReasoningMode,
-		ReasoningContext:      c.ReasoningContext,
-		MaxTokens:             c.MaxTokens,
-		JSONMode:              c.JSONMode,
-		JSONSchema:            append(json.RawMessage(nil), c.JSONSchema...),
-		OpenAIResponses:       c.OpenAIResponses,
-		AnthropicBearer:       c.AnthropicBearer,
-		ToolEnabled:           c.EnableTool,
+		Context:          c.Context,
+		User:             c.ArgoUser,
+		Model:            c.Model,
+		Developer:        c.Developer,
+		Env:              argoEnv,
+		ArgoLegacy:       c.ArgoLegacy,
+		Embed:            c.Embed,
+		StreamChat:       c.StreamChat,
+		Provider:         c.Provider,
+		ProviderURL:      c.ProviderURL,
+		APIKeyFile:       c.APIKeyFile,
+		Effort:           c.Effort,
+		ReasoningMode:    c.ReasoningMode,
+		ReasoningContext: c.ReasoningContext,
+		MaxTokens:        c.MaxTokens,
+		JSONMode:         c.JSONMode,
+		JSONSchema:       append(json.RawMessage(nil), c.JSONSchema...),
+		OpenAIResponses:  c.OpenAIResponses,
+		AnthropicBearer:  c.AnthropicBearer,
+		ToolEnabled:      c.EnableTool, PromptCache: c.PromptCache, Continuing: c.REPL || c.Start.Session != "",
 		ImplicitNotebookTools: c.implicitNotebookTools,
 		ToolTimeout:           c.ToolTimeout,
 		ToolWhitelist:         c.ToolWhitelist,

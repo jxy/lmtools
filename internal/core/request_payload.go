@@ -9,6 +9,7 @@ import (
 // PreparedRequestPayload captures the provider-normalized inputs required to
 // render a provider-specific request.
 type PreparedRequestPayload struct {
+	PromptCache      string
 	Model            string
 	Messages         []TypedMessage
 	System           string

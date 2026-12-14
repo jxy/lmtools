@@ -24,6 +24,8 @@ const (
 // RequestOptions is the concrete request configuration consumed by core and
 // session code after CLI flag parsing has applied defaults and validation.
 type RequestOptions struct {
+	PromptCache           string
+	Continuing            bool
 	ToolShownBytes        int
 	Captures              *TempCaptures
 	Window                *PromptWindow
