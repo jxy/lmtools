@@ -51,9 +51,9 @@ type AnthropicStreamState struct {
 	currentBlockType string
 	currentBlockID   string
 	currentToolName  string
-	currentText      string
-	currentThinking  string
-	currentSignature string
+	currentText      strings.Builder
+	currentThinking  strings.Builder
+	currentSignature strings.Builder
 	currentData      string
 	partialInput     strings.Builder
 	startInput       json.RawMessage
@@ -192,12 +192,12 @@ func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool,
 		}
 		s.currentBlockType = evt.ContentBlock.Type
 		s.currentBlockID = evt.ContentBlock.ID
-		s.currentText = evt.ContentBlock.Text
-		s.currentThinking = evt.ContentBlock.Thinking
-		s.currentSignature = evt.ContentBlock.Signature
+		s.currentText.WriteString(evt.ContentBlock.Text)
+		s.currentThinking.WriteString(evt.ContentBlock.Thinking)
+		s.currentSignature.WriteString(evt.ContentBlock.Signature)
 		s.currentData = evt.ContentBlock.Data
-		if s.currentBlockType == "text" && s.currentText != "" {
-			return s.currentText, nil, false, nil
+		if s.currentBlockType == "text" && s.currentText.Len() != 0 {
+			return s.currentText.String(), nil, false, nil
 		}
 		if evt.ContentBlock.Type == "tool_use" {
 			s.currentToolName = evt.ContentBlock.Name
@@ -247,20 +247,20 @@ func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool,
 		switch s.currentBlockType {
 		case "text":
 			if delta.Type == "text_delta" {
-				s.currentText += delta.Text
+				s.currentText.WriteString(delta.Text)
 				return delta.Text, nil, false, nil
 			}
 		case "thinking", "redacted_thinking":
 			switch delta.Type {
 			case "thinking_delta":
-				s.currentThinking += delta.Thinking
+				s.currentThinking.WriteString(delta.Thinking)
 				if delta.Thinking != "" {
 					s.streamEvents = append(s.streamEvents, ResponseStreamEvent{
 						Type: ResponseStreamReasoningDelta, ReasoningType: s.currentBlockType, Text: delta.Thinking,
 					})
 				}
 			case "signature_delta":
-				s.currentSignature += delta.Signature
+				s.currentSignature.WriteString(delta.Signature)
 			}
 		case "tool_use":
 			if delta.Type != "input_json_delta" || delta.PartialJSON == nil {
@@ -277,21 +277,21 @@ func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool,
 		stoppedBlockType := s.currentBlockType
 		switch s.currentBlockType {
 		case "text":
-			if s.currentText != "" {
-				s.blocks = append(s.blocks, TextBlock{Text: s.currentText})
+			if s.currentText.Len() != 0 {
+				s.blocks = append(s.blocks, TextBlock{Text: s.currentText.String()})
 			}
 		case "thinking":
-			if s.currentThinking != "" || s.currentSignature != "" {
+			if s.currentThinking.Len() != 0 || s.currentSignature.Len() != 0 {
 				raw, _ := json.Marshal(map[string]interface{}{
 					"type":      "thinking",
-					"thinking":  s.currentThinking,
-					"signature": s.currentSignature,
+					"thinking":  s.currentThinking.String(),
+					"signature": s.currentSignature.String(),
 				})
 				s.blocks = append(s.blocks, ReasoningBlock{
 					Provider:  "anthropic",
 					Type:      "thinking",
-					Text:      s.currentThinking,
-					Signature: s.currentSignature,
+					Text:      s.currentThinking.String(),
+					Signature: s.currentSignature.String(),
 					Raw:       raw,
 				})
 			}
@@ -361,9 +361,9 @@ func (s *AnthropicStreamState) resetCurrentBlock() {
 	s.currentBlockType = ""
 	s.currentBlockID = ""
 	s.currentToolName = ""
-	s.currentText = ""
-	s.currentThinking = ""
-	s.currentSignature = ""
+	s.currentText.Reset()
+	s.currentThinking.Reset()
+	s.currentSignature.Reset()
 	s.currentData = ""
 	s.partialInput.Reset()
 	s.startInput = nil
@@ -373,8 +373,8 @@ func (s *AnthropicStreamState) Blocks() []Block {
 	blocks := append([]Block(nil), s.blocks...)
 	// A disconnect can leave an unfinished text block after a completed
 	// tool block. Preserve the text when completion strips the pending call.
-	if s.currentBlockType == "text" && s.currentText != "" {
-		blocks = append(blocks, TextBlock{Text: s.currentText})
+	if s.currentBlockType == "text" && s.currentText.Len() != 0 {
+		blocks = append(blocks, TextBlock{Text: s.currentText.String()})
 	}
 	return blocks
 }

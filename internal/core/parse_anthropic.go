@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 func anthropicIncompleteReason(reason string) string {
@@ -38,7 +39,7 @@ func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 		return Response{}, fmt.Errorf("API error: %s (type: %s)", resp.Error.Message, resp.Error.Type)
 	}
 
-	var text string
+	var text strings.Builder
 	var toolCalls []ToolCall
 	var blocks []Block
 	ids := make(map[string]bool)
@@ -59,7 +60,7 @@ func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 		}
 		switch content.Type {
 		case "text":
-			text += content.Text
+			text.WriteString(content.Text)
 			blocks = append(blocks, TextBlock{Text: content.Text})
 		case "thinking", "redacted_thinking":
 			blocks = append(blocks, ReasoningBlock{
@@ -95,5 +96,5 @@ func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 		}
 	}
 
-	return Response{Text: text, ToolCalls: toolCalls, Blocks: blocks, IncompleteReason: incomplete}, nil
+	return Response{Text: text.String(), ToolCalls: toolCalls, Blocks: blocks, IncompleteReason: incomplete}, nil
 }
