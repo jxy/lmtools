@@ -302,7 +302,7 @@ func TestMCPResultMapping(t *testing.T) {
 			name:       "output is capped with the truncation mark",
 			cfg:        RequestOptions{ToolMaxOutputBytes: 8},
 			result:     mcp.CallToolResult{Content: []mcp.Content{{Type: "text", Text: "0123456789"}}},
-			wantOutput: "01234567",
+			wantOutput: "01236789",
 			wantTrunc:  true,
 		},
 	} {
@@ -331,6 +331,26 @@ func TestMCPResultMapping(t *testing.T) {
 				t.Fatalf("truncation = %v/%d", got.Truncated, got.TruncatedTo)
 			}
 		})
+	}
+}
+
+func TestMCPErrorKeepsItsCapture(t *testing.T) {
+	call := mcpToolCall("c1", "mcp__github__list_issues", `{}`)
+	var result ToolResult
+	e := &Executor{maxOutputSize: 8}
+	e.fillMCPResult(&result, &mcp.CallToolResult{
+		IsError: true, Content: []mcp.Content{{Type: "text", Text: "headMIDDLEtail"}},
+	}, call)
+	if result.Capture == nil || result.Capture.Total != 14 || result.Capture.Omitted != 6 {
+		t.Fatalf("capture: %+v", result)
+	}
+	if note := BuildTruncationNotes([]ToolResult{result}, []ToolCall{call}); note != "" {
+		t.Fatalf("duplicate truncation note: %s", note)
+	}
+	b := ToolResultBlockFromResult(result, call.Name)
+	if !b.IsError || strings.Count(b.Content, "bytes not shown") != 1 ||
+		!strings.Contains(b.Content, "head") || !strings.Contains(b.Content, "tail") {
+		t.Fatalf("model received %+v", b)
 	}
 }
 

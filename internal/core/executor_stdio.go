@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	stdErrors "errors"
 	"fmt"
@@ -14,29 +13,6 @@ import (
 	"strings"
 	"syscall"
 )
-
-// cappedWriter captures output up to a maximum size.
-type cappedWriter struct {
-	buf       bytes.Buffer
-	maxSize   int64
-	truncated bool
-}
-
-func (w *cappedWriter) Write(p []byte) (int, error) {
-	if int64(w.buf.Len()) >= w.maxSize {
-		w.truncated = true
-		return len(p), nil
-	}
-
-	remaining := w.maxSize - int64(w.buf.Len())
-	if int64(len(p)) > remaining {
-		w.buf.Write(p[:remaining])
-		w.truncated = true
-		return len(p), nil
-	}
-
-	return w.buf.Write(p)
-}
 
 type commandFile struct {
 	stream string
@@ -52,10 +28,10 @@ type commandFile struct {
 
 // runCommandWithIO runs a command, captures non-redirected output up to
 // maxSize bytes, and owns all redirected file lifetimes.
-func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, maxSize int64) (string, bool, error) {
+func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, cw *outputCapture) error {
 	// Use one capped writer so non-redirected stdout and stderr retain the
 	// existing combined-output behavior.
-	cw := &cappedWriter{maxSize: maxSize}
+
 	cmd.Stdout = cw
 	cmd.Stderr = cw
 
@@ -64,13 +40,13 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 	// resolved before it happens.
 	if args.StdoutFile != "" || args.StderrFile != "" {
 		if err := verifyCommandCanStart(cmd); err != nil {
-			return "", false, err
+			return err
 		}
 	}
 
 	commandFiles, err := configureCommandFiles(ctx, cmd, args)
 	if err != nil {
-		return "", false, err
+		return err
 	}
 
 	runErr := runCommandWithLiteralStdin(cmd, args.Stdin)
@@ -93,7 +69,7 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 		}
 	}
 
-	return cw.buf.String(), cw.truncated, runErr
+	return runErr
 }
 
 // runCommandWithLiteralStdin uses a caller-managed pipe instead of assigning a

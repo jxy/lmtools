@@ -116,7 +116,7 @@ func (e *Executor) executeMCPCall(ctx context.Context, exec preparedExecution) T
 		return result
 	}
 
-	e.fillMCPResult(&result, callResult)
+	e.fillMCPResult(&result, callResult, exec.call)
 	if e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("MCP tool %s completed | Duration: %dms | Output size: %d bytes | Images: %d | Error: %v",
 			label, result.Elapsed, len(result.Output), len(result.Images), result.Error != "")
@@ -129,7 +129,7 @@ func (e *Executor) executeMCPCall(ctx context.Context, exec preparedExecution) T
 // cannot carry as a one line note, structured content as text when no text
 // came, the server's error flag as the model facing error, and the output
 // cap with its truncation mark.
-func (e *Executor) fillMCPResult(result *ToolResult, callResult *mcp.CallToolResult) {
+func (e *Executor) fillMCPResult(result *ToolResult, callResult *mcp.CallToolResult, call ToolCall) {
 	if callResult.InputRequired() {
 		result.Error = "the MCP server asked for more input (elicitation, sampling, or roots), which lmc does not provide; the call cannot be completed as made"
 		result.Code = errors.ErrCodeExecError
@@ -171,20 +171,22 @@ func (e *Executor) fillMCPResult(result *ToolResult, callResult *mcp.CallToolRes
 	}
 
 	text := strings.Join(parts, "\n")
-	if int64(len(text)) > e.maxOutputSize {
-		text = text[:e.maxOutputSize]
-		result.Truncated = true
-		result.TruncatedTo = int(e.maxOutputSize)
-	}
+	capture := e.capture(call)
+	_, _ = capture.Write([]byte(text))
+	capture.finish(result)
 	if callResult.IsError {
-		result.Error = text
+		result.Code = errors.ErrCodeExecError
+		if result.Capture != nil {
+			// Keep the excerpts with their capture so the usual result
+			// renderer supplies the marker exactly once, also on resume.
+			result.Error = "the MCP tool reported an error"
+			return
+		}
+		result.Error, result.Output = result.Output, ""
 		if result.Error == "" {
 			result.Error = "the MCP tool reported an error without a message"
 		}
-		result.Code = errors.ErrCodeExecError
-		return
 	}
-	result.Output = text
 }
 
 // mcpImage turns an image item into a block, or into the note that takes

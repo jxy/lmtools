@@ -195,6 +195,9 @@ func validateToolFlags(cfg Config) error {
 		return fmt.Errorf("tool-non-interactive requires either -tool-auto-approve or a -tool-whitelist file")
 	}
 
+	if cfg.ToolShownBytes < 0 || cfg.ToolShownBytes > core.MaxToolOutputBytes {
+		return fmt.Errorf("-tool-shown-bytes must be between 0 and %d", core.MaxToolOutputBytes)
+	}
 	return validateToolMaxOutputBytes(cfg.ToolMaxOutputBytes)
 }
 

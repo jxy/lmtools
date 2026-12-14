@@ -712,7 +712,10 @@ func TestToolOutputTruncation(t *testing.T) {
 	}
 
 	approver := core.NewTestApprover(true) // Auto-approve for tests
-	executor, err := core.NewExecutor(cfg.RequestOptions(), logger.GetLogger(), approver)
+	opts := cfg.RequestOptions()
+	opts.Captures = &core.TempCaptures{}
+	defer opts.Captures.Close()
+	executor, err := core.NewExecutor(opts, logger.GetLogger(), approver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,16 +742,8 @@ func TestToolOutputTruncation(t *testing.T) {
 		t.Error("Expected output to be truncated")
 	}
 
-	// Check output size is around 1MB
-	outputSize := len(result.Output)
-	maxSize := 1024 * 1024
-	if outputSize > maxSize {
-		t.Errorf("Output should be truncated to %d bytes, got %d bytes", maxSize, outputSize)
-	}
-
-	// Should still have some output
-	if outputSize < 100000 {
-		t.Errorf("Output seems too small: %d bytes", outputSize)
+	if result.Capture == nil || result.Capture.Total <= 1<<20 || result.Capture.Saved != 1<<20 || len(result.Output) > core.DefaultShownBytes || len(result.Output) < 39000 || !strings.Contains(result.ShownOutput(), "holds the first 1048576 bytes") {
+		t.Errorf("view=%d capture=%+v", len(result.Output), result.Capture)
 	}
 }
 

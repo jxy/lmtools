@@ -291,6 +291,10 @@ func run(notifier core.Notifier) error {
 		defer cancel()
 	}
 	opts := cfg.RequestOptions()
+	if cfg.NoSession {
+		opts.Captures = &core.TempCaptures{}
+		defer opts.Captures.Close()
+	}
 
 	warnUnusedReasoningControls(cfg, notifier)
 	if note := argoChatHidesThinking(opts); cfg.ShowThinking && note != "" {

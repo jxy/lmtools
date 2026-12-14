@@ -169,6 +169,8 @@ type ExecLogger interface {
 
 // Executor handles the execution of tool commands
 type Executor struct {
+	shown          int
+	captures       *TempCaptures
 	defaultTimeout time.Duration
 	whitelistPath  string // Path to whitelist file for error messages
 	maxOutputSize  int64
@@ -252,6 +254,7 @@ func (e *Executor) TakeRecordingError() error {
 // view_image call carries the file it already read, an MCP call carries
 // the server, tool, and arguments it resolves to.
 type preparedExecution struct {
+	call             ToolCall
 	index            int
 	id               string
 	args             *UniversalCommandArgs
@@ -278,6 +281,7 @@ func (exec preparedExecution) noun() string {
 // NewExecutor creates a new tool executor.
 func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Executor, error) {
 	e := &Executor{
+		shown: cfg.ToolShownBytes, captures: cfg.Captures,
 		defaultTimeout: cfg.GetToolTimeout(),
 		maxOutputSize:  int64(cfg.GetToolMaxOutputBytes()),
 		maxParallel:    cfg.GetMaxToolParallel(),
@@ -769,7 +773,7 @@ func newCommand(ctx context.Context, cmdArgs *UniversalCommandArgs) *exec.Cmd {
 // command that never ran. Reported as an ordinary failure it read as "Failed in
 // 0ms: chdir /no/such/dir", which describes a command that ran instantly and
 // says nothing about the zero bytes it did not write.
-func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs) (output string, truncated, started bool, err error) {
+func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w *outputCapture) (started bool, err error) {
 	timeout := commandTimeout(cmdArgs.Timeout, e.defaultTimeout)
 	if cmdArgs.Timeout > MaxCommandTimeoutSeconds && e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("Command timeout %ds exceeds the %ds maximum; using %v",
@@ -789,8 +793,8 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 	cmd.WaitDelay = CommandWaitDelay
 
 	// Capture streams that were not redirected to files.
-	output, truncated, err = runCommandWithIO(ctx, cmd, cmdArgs, e.maxOutputSize)
-	return output, truncated, cmd.Process != nil, classifyCommandOutcome(err, ctx.Err(), timeout)
+	err = runCommandWithIO(ctx, cmd, cmdArgs, w)
+	return cmd.Process != nil, classifyCommandOutcome(err, ctx.Err(), timeout)
 }
 
 // classifyCommandOutcome decides what actually ended the command.
@@ -964,15 +968,12 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 	}
 
 	// Execute the command
-	output, truncated, started, err := e.executeCommand(ctx, cmdArgs)
+	capture := e.capture(exec.call)
+	started, err := e.executeCommand(ctx, cmdArgs, capture)
 
 	// Record results
 	result.Elapsed = int64(time.Since(start).Milliseconds())
-	result.Output = output
-	result.Truncated = truncated
-	if truncated {
-		result.TruncatedTo = int(e.maxOutputSize)
-	}
+	capture.finish(&result)
 	if err != nil {
 		result.Error = err.Error()
 		result.NotRun = !started

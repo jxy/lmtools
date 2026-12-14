@@ -23,7 +23,7 @@ const ToolPromptRules = `Rules for universal_command:
 - Set at most one of stdin and stdin_file.
 - Relative stdin_file, stdout_file, and stderr_file paths resolve against workdir when set. stdin_file must not be the same regular file as either output file.
 - stdout_file and stderr_file replace captured output for those streams. If they name the same file, both streams share it.
-- Any stream without a file is captured into the tool result; an uncaptured stdout and stderr are combined there and the total is cut off at a byte cap. Write a large stream to a scratch file and read back only the part you need, or to /dev/null to throw it away.
+- Streams without a redirection are combined and captured into the tool result. Redirection to a scratch file keeps that stream separately, or use /dev/null to throw it away. Long output shows the beginning and end. The marker names the capture file and how much it holds.
 - Every redirection must name a regular file directly; symlinks and FIFOs are rejected. The only non-regular files accepted are ` +
 	constants.PermittedCommandDevicesText + `.
 - Two commands in the same round must not write to the same regular file; the round rejects both rather than interleaving them. The permitted devices are exempt, so any number of commands may use /dev/null at once.

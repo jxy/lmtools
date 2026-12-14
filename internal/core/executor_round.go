@@ -192,6 +192,7 @@ func (r *round) runnable() []preparedExecution {
 // run executes one prepared call on a worker and records its outcome.
 func (r *round) run(ctx context.Context, exec preparedExecution, feed *resultFeed) {
 	call := r.calls[exec.index]
+	exec.call = call
 	if ctx.Err() == nil {
 		if err := r.e.recordStart(call); err != nil {
 			result := ToolResult{

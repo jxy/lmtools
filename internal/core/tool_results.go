@@ -29,7 +29,7 @@ func ToolResultBlockFromResult(result ToolResult, name string) ToolResultBlock {
 	block := ToolResultBlock{
 		ToolUseID: result.ID,
 		Name:      name,
-		Content:   result.Output,
+		Content:   result.ShownOutput(),
 		Images:    append([]ImageBlock(nil), result.Images...),
 	}
 	if result.Error != "" {
@@ -48,8 +48,8 @@ func formatFailedToolResultContent(result ToolResult) string {
 	if result.NotRun {
 		message = notRunStatement + "\n" + message
 	}
-	if result.Output == "" {
+	if result.Output == "" && result.Capture == nil {
 		return message
 	}
-	return fmt.Sprintf("Output:\n%s\n\nError:\n%s", result.Output, message)
+	return fmt.Sprintf("Output:\n%s\n\nError:\n%s", result.ShownOutput(), message)
 }

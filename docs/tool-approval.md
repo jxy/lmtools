@@ -79,9 +79,13 @@ output to `/dev/null`. A call can send stdout and stderr to the same file.
 
 Streams without a redirection go into the tool result. The capture limit is
 `-tool-max-output-bytes` per command, with a 1 MiB default and a 100 MiB
-ceiling. Reaching the limit truncates the captured data and the model sees
-a truncation note. A shortened terminal display can still have the complete
-captured text. Use `/show output N` to read it, including at the next
+ceiling. Long command and MCP text results show both ends within
+`-tool-shown-bytes` (40,000 by default, bounded by the capture limit).
+The marker reports omitted bytes and the file containing the captured
+prefix. The last lines come from the end even when they lie beyond that
+file. Files stay in the invocation journal, or in a temporary directory
+removed on exit under `-no-session`. Use `/show output N` to read
+the displayed result, including at the next
 approval question. The REPL keeps up to 64 MiB of shortened outputs for
 this command. `/show last` reads tool output from the saved turn.
 

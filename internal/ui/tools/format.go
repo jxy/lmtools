@@ -547,7 +547,7 @@ func formatToolResult(notifier core.Notifier, options Options, index, total int,
 			// that exited with an error status said everything it had to.
 			label = "Partial output"
 		}
-		writeToolOutput(notifier, name, label, outputStreams(args), result.Output, options)
+		writeToolOutput(notifier, name, label, outputStreams(args), result.ShownOutput(), options)
 	}
 	for _, image := range result.Images {
 		t.line(DetailIndent + "[image: " + core.DescribeImageBlock(image) + "]")

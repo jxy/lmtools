@@ -36,7 +36,7 @@ func TestToolSystemPromptNamesTheOneDiscardMechanism(t *testing.T) {
 
 	for _, required := range []string{
 		"captured into the tool result",
-		"cut off at a byte cap",
+		"Long output shows the beginning and end",
 		"scratch file",
 		"/dev/null to throw it away",
 	} {

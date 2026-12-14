@@ -116,11 +116,12 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
-	ID      string `json:"tool_call_id"`
-	Output  string `json:"output"`
-	Error   string `json:"error,omitempty"`
-	Code    string `json:"code,omitempty"` // Error code for structured error handling
-	Elapsed int64  `json:"elapsed_ms"`
+	Capture *Capture `json:"capture,omitempty"`
+	ID      string   `json:"tool_call_id"`
+	Output  string   `json:"output"`
+	Error   string   `json:"error,omitempty"`
+	Code    string   `json:"code,omitempty"` // Error code for structured error handling
+	Elapsed int64    `json:"elapsed_ms"`
 	// NotRun records that no process was created. The executor sets it rather
 	// than making renderers infer lifecycle state from error codes; elapsed time
 	// is meaningless when it is true. Omitempty preserves older session JSON.
@@ -523,7 +524,7 @@ func persistToolResultsRound(ctx context.Context, store SessionStore, results []
 func BuildTruncationNotes(results []ToolResult, toolCalls []ToolCall) string {
 	var notes []string
 	for i, result := range results {
-		if result.Truncated {
+		if result.Truncated && result.Capture == nil {
 			note := fmt.Sprintf("Note: Output for tool '%s' was truncated to %s",
 				toolCalls[i].Name, FormatByteCount(result.TruncatedTo))
 			notes = append(notes, note)

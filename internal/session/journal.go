@@ -315,6 +315,9 @@ func (c *journalClaim) ownedDir(call core.ToolCall) (string, error) {
 	return c.journal.entryDir(call.InvocationID), nil
 }
 
+// CaptureDir gives each call a private directory under its existing claim.
+func (c *journalClaim) CaptureDir(call core.ToolCall) (string, error) { return c.ownedDir(call) }
+
 // Started records that a call is about to start.
 func (c *journalClaim) Started(call core.ToolCall) error {
 	dir, err := c.ownedDir(call)

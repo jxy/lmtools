@@ -177,8 +177,9 @@ func TestParseFlagsCustom(t *testing.T) {
 		ToolTimeout:        60 * time.Second, // Default value
 		MaxToolRounds:      64,               // Default value
 		MaxToolParallel:    8,                // Default value
-		ToolMaxOutputBytes: 1048576,          // Default value (1MB)
-		LogLevel:           "INFO",           // Default value
+		ToolShownBytes:     40000,
+		ToolMaxOutputBytes: 1048576, // Default value (1MB)
+		LogLevel:           "INFO",  // Default value
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ParseFlags = %+v; want %+v", cfg, want)
