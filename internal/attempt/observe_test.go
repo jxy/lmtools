@@ -50,3 +50,29 @@ func TestAttemptCountsToolStartWithoutArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotOnlyContentTiming(t *testing.T) {
+	for _, tc := range []struct {
+		payload string
+		content bool
+	}{
+		{`{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}]}}`, true},
+		{`{"type":"response.completed","response":{"output":[{"type":"function_call","name":"run","arguments":"{}"}]}}`, true},
+		{`{"type":"response.output_item.done","item":{"type":"reasoning","summary":[{"type":"summary_text","text":"note"}]}}`, true},
+		{`{"type":"response.output_text.done","text":"answer"}`, true},
+		{`{"type":"response.completed","response":{"output":[],"usage":{"output_tokens":3}}}`, false},
+		{`{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":""}]}]}}`, false},
+	} {
+		start := time.Now()
+		a := attemptBody{record: Record{Started: start, Wire: "responses", Stream: true}}
+		a.metadata([]byte(tc.payload), "", start.Add(time.Second))
+		if (a.record.FirstContentNS != nil) != tc.content {
+			t.Errorf("unexpected timing for %s", tc.payload)
+		}
+		// A repeated snapshot must not make the stream appear active.
+		a.metadata([]byte(tc.payload), "", start.Add(time.Minute))
+		if tc.content && (a.record.ContentEvents != 1 || *a.record.LastContentNS != int64(time.Second)) {
+			t.Errorf("repeated snapshot counted: %+v", a.record)
+		}
+	}
+}

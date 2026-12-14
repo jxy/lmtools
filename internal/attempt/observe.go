@@ -370,6 +370,12 @@ func (a *attemptBody) metadata(data []byte, event string, now time.Time) {
 		}
 		return
 	}
+	// A Responses server may send its entire output at completion.
+	// Once any delta has arrived, its snapshot is not evidence of a
+	// later content event. Never let it hide a long wait at the end.
+	if r.Wire == "responses" && r.ContentEvents == 0 && snapshotContent(event, data) {
+		a.noteContent(now)
+	}
 	if event == "error" || event == "response.failed" || event == "response.incomplete" {
 		r.Terminal = event
 		return
@@ -410,19 +416,68 @@ func (a *attemptBody) metadata(data []byte, event string, now time.Time) {
 		}
 	}
 	if content {
-		offset := now.Sub(r.Started).Nanoseconds()
-		if r.FirstContentNS == nil {
-			r.FirstContentNS = &offset
+		a.noteContent(now)
+	}
+}
+
+func (a *attemptBody) noteContent(now time.Time) {
+	r := &a.record
+	offset := now.Sub(r.Started).Nanoseconds()
+	if r.FirstContentNS == nil {
+		r.FirstContentNS = &offset
+	}
+	if r.LastContentNS != nil {
+		gap := offset - *r.LastContentNS
+		if r.MaxGapNS == nil || gap > *r.MaxGapNS {
+			r.MaxGapNS = &gap
 		}
-		if r.LastContentNS != nil {
-			gap := offset - *r.LastContentNS
-			if r.MaxGapNS == nil || gap > *r.MaxGapNS {
-				r.MaxGapNS = &gap
+	}
+	r.LastContentNS = &offset
+	r.ContentEvents++
+}
+
+func snapshotContent(event string, data []byte) bool {
+	switch event {
+	case "response.completed", "response.incomplete", "response.output_item.done", "response.output_text.done", "response.refusal.done", "response.reasoning_summary_text.done":
+	default:
+		return false
+	}
+	type part struct{ Text, Refusal string }
+	type item struct {
+		Type, Name       string
+		Content, Summary []part
+		Encrypted        string `json:"encrypted_content"`
+	}
+	var snapshot struct {
+		part
+		Item     item
+		Response struct{ Output []item }
+	}
+	if json.Unmarshal(data, &snapshot) != nil {
+		return false
+	}
+	hasContent := func(i item) bool {
+		if (i.Type == "function_call" || i.Type == "custom_tool_call") && i.Name != "" || i.Encrypted != "" {
+			return true
+		}
+		for _, group := range [][]part{i.Content, i.Summary} {
+			for _, p := range group {
+				if p.Text != "" || p.Refusal != "" {
+					return true
+				}
 			}
 		}
-		r.LastContentNS = &offset
-		r.ContentEvents++
+		return false
 	}
+	if snapshot.Text != "" || snapshot.Refusal != "" || hasContent(snapshot.Item) {
+		return true
+	}
+	for _, i := range snapshot.Response.Output {
+		if hasContent(i) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasPayload(data json.RawMessage) bool {

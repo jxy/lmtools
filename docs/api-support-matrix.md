@@ -497,6 +497,10 @@ upstream attempt.
 | `duration_ns`, `first_content_ns`, `last_content_ns`, `max_content_gap_ns`, `content_events` | Elapsed time, first and last content offsets from start, longest interval between content events and their count. Timing fields ending in `_ns` use nanoseconds. Pings and comments contribute no content. Absent offsets and gaps are null. |
 | `usage_state`, `usage` | Final, partial or unknown counts under the provider's field names. Partial status includes replies missing an input or output count and Messages streams with only an initial output count. Counts are merged by presence across events. |
 
+For Responses streams that first deliver content in a completed item
+or a terminal snapshot, that event sets the content time. A snapshot
+after streamed content leaves the last content time at the last delta.
+
 Messages cache reads and writes are additional input. Chat and Responses
 cached counts are already included in the input. The log retains the
 reported cache lifetime split. It excludes raw prompts, tool payloads,
