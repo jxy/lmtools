@@ -2,6 +2,7 @@ package workingcontext
 
 import (
 	"lmtools/internal/core"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,4 +40,44 @@ func restoreRoundLine(msgs, raw []core.TypedMessage, end, extra int) []core.Type
 		break
 	}
 	return msgs
+}
+
+// carryRunFacts restores the latest host settings at the handoff. A
+// carried question may contain an earlier policy. Only edit the projection,
+// since its blocks can still share storage with the saved conversation.
+func carryRunFacts(projected, archive []core.TypedMessage) {
+	var latest string
+	for i := len(archive) - 1; i >= 0 && latest == ""; i-- {
+		for _, block := range archive[i].Blocks {
+			if line, ok := block.(core.TextBlock); ok && line.Host == "run" {
+				latest = line.Text
+			}
+		}
+	}
+	if latest == "" {
+		return
+	}
+	var handoff *core.TypedMessage
+	for i := range projected {
+		msg := &projected[i]
+		if msg.Role != "user" {
+			continue
+		}
+		if handoff == nil {
+			handoff = msg
+		}
+		for j, b := range msg.Blocks {
+			if line, ok := b.(core.TextBlock); ok && line.Host == "run" {
+				if line.Text != latest {
+					msg.Blocks = slices.Clone(msg.Blocks)
+					line.Text = latest
+					msg.Blocks[j] = line
+				}
+				return
+			}
+		}
+	}
+	if handoff != nil {
+		handoff.Blocks = core.WithRunFacts(handoff.Blocks, latest)
+	}
 }

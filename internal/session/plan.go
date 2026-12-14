@@ -167,7 +167,11 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 	} else if w := opts.Window; w != nil && w.Changed && opts.RunFacts != "" && len(p.Messages) > 0 {
 		last := &p.Messages[len(p.Messages)-1]
 		last.Blocks = core.WithRunFacts(last.Blocks, opts.RunFacts)
-		w.Current.FactsAfter = start.Message
+		// Pending previews have no stored ID. For a saved question, the
+		// cursor may point to a later settings record excluded from view.
+		if i := len(p.Messages) - 1; i < len(p.Transcript.ids) {
+			w.Current.FactsAfter = p.Transcript.ids[i]
+		}
 	}
 	return p, nil
 }

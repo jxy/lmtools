@@ -349,6 +349,14 @@ func (e *Engine) projection(raw []core.TypedMessage, cp contextstate.Checkpoint)
 		initial = ""
 	}
 	messages := project(raw, cp, initial, e.CanReadHistory)
+	// Reconstruct the policy in force at this cut from the archived
+	// messages. A later change on resume belongs after this prefix.
+	// Keep the exact projection of older windows that already have
+	// signed thinking and predate the carry_facts marker.
+	w := e.WindowPrefix
+	if cp.Count > 0 && (w == nil || w.Current.Boundary != cp.Prefix+"/"+cp.Tag || w.Current.CarryFacts) {
+		carryRunFacts(messages[:len(messages)-(len(raw)-cp.Count)], raw[:cp.Count])
+	}
 	if cp.Continue && cp.Count > 0 && cp.Count <= len(raw) {
 		messages = restoreRoundLine(messages, raw, cp.Count, e.ExtraTokens)
 	}
@@ -1274,8 +1282,12 @@ func (e *Engine) Project(ctx context.Context, raw []core.TypedMessage, refs []co
 	if err != nil {
 		return nil, err
 	}
-	if w := e.WindowPrefix; w != nil && cp.Count > 0 && w.Current.Boundary != cp.Prefix+"/"+cp.Tag {
-		w.Cut(cp.Prefix + "/" + cp.Tag)
+	boundary := ""
+	if cp.Count > 0 {
+		boundary = cp.Prefix + "/" + cp.Tag
+	}
+	if w := e.WindowPrefix; w != nil && w.Current.Boundary != boundary {
+		w.Cut(boundary)
 		visible = slices.Clone(visible)
 		for i, m := range visible {
 			switch m.Role {

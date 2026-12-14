@@ -238,7 +238,10 @@ Compatible resumes reuse those descriptions. Current approval rules and
 the current tool connections still govern execution. A changed system
 prompt, incompatible tool selection or new checkpoint starts a fresh
 prefix. Run settings appear as host text in the conversation and are
-hidden from history searches and the session display.
+hidden from history searches and the session display. A new handoff
+carries forward the approval, timeout and round settings in force at
+its boundary. Later changes appear after that handoff. Switching from a
+handoff to full replay starts a fresh prefix for signed thinking.
 
 When replaying an older session without a saved prefix, lmc omits earlier
 Claude thinking from the request. An explicit thinking binding refusal

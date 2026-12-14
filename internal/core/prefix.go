@@ -11,6 +11,7 @@ import (
 // PromptPrefix is the stable part of the request for one branch window.
 // Tool routing and approval always come from the current process.
 type PromptPrefix struct {
+	CarryFacts  bool             `json:"carry_facts,omitempty"`
 	FactsAfter  string           `json:"facts_after,omitempty"`
 	System      string           `json:"system"`
 	Tools       []ToolDefinition `json:"tools,omitempty"`
@@ -31,8 +32,12 @@ func (w *PromptWindow) Bind(system string, cfg RequestOptions, past *PromptPrefi
 	w.Current = w.Fresh
 	w.Changed = true
 	w.Ready = true
-	if past != nil {
+	// Switching back to full replay changes the prefix too. That path
+	// can bypass the context engine entirely, so reset it here.
+	full := !cfg.Context.Compacts() && cfg.Context.ManualCheckpoint == nil
+	if past != nil && (!full || past.Boundary == "") {
 		w.Current.Boundary = past.Boundary
+		w.Current.CarryFacts = past.CarryFacts
 		if !reset && compatibleTools(past.Tools, w.Fresh.Tools) {
 			w.Current = *past
 			w.Current.Tools = slices.Clone(past.Tools)
@@ -72,10 +77,13 @@ func compatibleTools(a, b []ToolDefinition) bool {
 }
 
 func (w *PromptWindow) Cut(boundary string) {
-	if w == nil || !w.Ready || boundary == "" || boundary == w.Current.Boundary {
+	if w == nil || !w.Ready || boundary == w.Current.Boundary {
 		return
 	}
+	after := w.Current.FactsAfter
 	w.Current = w.Fresh
+	w.Current.FactsAfter = after
+	w.Current.CarryFacts = boundary != ""
 	w.Current.Boundary = boundary
 	w.Current.OmitThrough = w.Head
 	w.Changed = true

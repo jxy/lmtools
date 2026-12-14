@@ -51,7 +51,7 @@ func (s *Store) view(h History, identity string, settings Settings, opts core.Re
 		if m.Role == core.RoleSystem {
 			continue
 		}
-		if w := opts.Window; w != nil && w.Ready && m.ID <= w.Current.OmitThrough && m.Role == core.RoleAssistant {
+		if w := opts.Window; w != nil && w.Ready && m.Role == core.RoleAssistant && throughID(m.ID, w.Current.OmitThrough) {
 			typed[i].Blocks = core.FilterThinking(typed[i].Blocks)
 		}
 		if f := facts[m.ID]; f != "" {
@@ -70,6 +70,12 @@ func (s *Store) view(h History, identity string, settings Settings, opts core.Re
 	t.refs = v.Refs
 	v.Transcript = t
 	return v
+}
+
+// IDs are canonical hex, padded to at least four digits. The new
+// message 10000 follows ffff even though it sorts before it as text.
+func throughID(id, last string) bool {
+	return len(id) < len(last) || len(id) == len(last) && id <= last
 }
 
 // awaitsAnswer reports whether a request at the end of h, sent without a new
