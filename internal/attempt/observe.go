@@ -86,17 +86,18 @@ func Observe(req *http.Request, rec Record, limit int64, emit func(Record)) func
 // response before a forwarder sees it. Stream parsers can also stop at a
 // terminal event without reading EOF.
 type attemptBody struct {
-	body     io.ReadCloser
-	ctx      context.Context
-	limit    int64
-	emit     func(Record)
-	record   Record
-	mu       sync.Mutex
-	done     bool
-	buffer   []byte
-	overflow bool
-	event    string
-	data     []byte
+	body        io.ReadCloser
+	ctx         context.Context
+	limit       int64
+	emit        func(Record)
+	record      Record
+	mu          sync.Mutex
+	done        bool
+	buffer      []byte
+	overflow    bool
+	finalOutput bool
+	event       string
+	data        []byte
 }
 
 func (a *attemptBody) Read(p []byte) (int, error) {
@@ -180,7 +181,7 @@ func (a *attemptBody) finish(failure string) {
 	switch {
 	case r.Usage == nil:
 		r.UsageState = "unknown"
-	case r.Failure != "", r.Stream && r.Wire == "messages" && r.StopReason == "":
+	case r.Failure != "", !a.completeUsage():
 		r.UsageState = "partial"
 	default:
 		r.UsageState = "final"
@@ -188,6 +189,28 @@ func (a *attemptBody) finish(failure string) {
 	a.emit(*r)
 	a.buffer = nil
 	a.data = nil
+}
+
+// A successful HTTP exchange need not contain complete billing data.
+// In Messages, output_tokens on message_start is a running count.
+func (a *attemptBody) completeUsage() bool {
+	r := &a.record
+	has := func(key string) bool {
+		n, ok := r.Usage[key].(int64)
+		return ok && n >= 0
+	}
+	switch r.Wire {
+	case "messages":
+		return has("input_tokens") && has("output_tokens") && (!r.Stream || r.StopReason != "" && a.finalOutput)
+	case "responses":
+		return has("input_tokens") && has("output_tokens")
+	case "chat":
+		return has("prompt_tokens") && has("completion_tokens")
+	case "google":
+		return has("promptTokenCount") && has("candidatesTokenCount")
+	default:
+		return true
+	}
 }
 
 func (a *attemptBody) appendBounded(p []byte) {
@@ -318,6 +341,12 @@ func (a *attemptBody) metadata(data []byte, event string, now time.Time) {
 	// A Messages stream can have usage on message_start and fail
 	// before the provider gives its final counts and stop reason.
 	if event == "message_delta" {
+		var reported struct {
+			Output *int64 `json:"output_tokens"`
+		}
+		if json.Unmarshal(m.Usage, &reported) == nil && reported.Output != nil && *reported.Output >= 0 {
+			a.finalOutput = true
+		}
 		var delta struct {
 			Reason string `json:"stop_reason"`
 		}
@@ -426,7 +455,7 @@ func mergeCounts(dst map[string]any, data json.RawMessage, top bool) map[string]
 			"ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens", "promptTokenCount", "candidatesTokenCount",
 			"cachedContentTokenCount", "totalTokenCount", "thoughtsTokenCount", "audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens":
 			var count *int64
-			if json.Unmarshal(raw, &count) != nil || count == nil {
+			if json.Unmarshal(raw, &count) != nil || count == nil || *count < 0 {
 				continue
 			}
 			value = *count

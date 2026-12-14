@@ -33,11 +33,11 @@ func (t *TokenTotals) Record(u *Usage, partial bool, elapsed time.Duration) {
 		t.Unknown++
 		return
 	}
-	if partial || u.InputTokens == nil || u.OutputTokens == nil {
+	if partial || u.Partial || u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 {
 		t.Partial++
 	}
 	add := func(dst *int64, v *int) {
-		if v != nil {
+		if v != nil && *v >= 0 {
 			*dst += int64(*v)
 		}
 	}

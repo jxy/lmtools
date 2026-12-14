@@ -177,7 +177,11 @@ func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool,
 		// message_delta reports the final output tokens (and, on newer
 		// backends, restates the input) under a top-level usage. Merge so
 		// each event contributes the counts it carries.
-		s.usage = s.usage.MergedWith(UsageFromPayload(raw))
+		counts := UsageFromPayload(raw)
+		s.usage = s.usage.MergedWith(counts)
+		if counts != nil && counts.OutputTokens != nil {
+			s.usage.Partial = name == "message_start"
+		}
 		if s.model == "" {
 			s.model = ModelFromPayload(raw)
 		}

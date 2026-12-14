@@ -495,7 +495,7 @@ upstream attempt.
 | `status`, `stream`, `terminal`, `stop_reason`, `failure` | HTTP status (zero before headers), stream mode, terminal event, recognized Messages stop reason and failure category. A 200 can still end in a stream error. |
 | `started`, `first_byte`, `last_byte`, `ended` | Start, first and last response body reads with data, and completion or failure. Missing byte times are null. |
 | `duration_ns`, `first_content_ns`, `last_content_ns`, `max_content_gap_ns`, `content_events` | Elapsed time, first and last content offsets from start, longest interval between content events and their count. Timing fields ending in `_ns` use nanoseconds. Pings and comments contribute no content. Absent offsets and gaps are null. |
-| `usage_state`, `usage` | Final, partial or unknown counts under the provider's field names. A partial report can include the initial input without the final output. Counts are merged by presence across events. |
+| `usage_state`, `usage` | Final, partial or unknown counts under the provider's field names. Partial status includes replies missing an input or output count and Messages streams with only an initial output count. Counts are merged by presence across events. |
 
 Messages cache reads and writes are additional input. Chat and Responses
 cached counts are already included in the input. The log retains the

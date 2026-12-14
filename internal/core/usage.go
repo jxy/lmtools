@@ -12,6 +12,8 @@ import (
 // distinguishable from a reported zero; Anthropic reports no total, and
 // legacy Argo reports nothing at all.
 type Usage struct {
+	// Partial marks a running count retained without a final update.
+	Partial                  bool `json:",omitempty"`
 	InputTokens              *int
 	OutputTokens             *int
 	TotalTokens              *int
@@ -71,6 +73,10 @@ type wireUsage struct {
 
 	CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
+	CacheCreation            struct {
+		Five *int `json:"ephemeral_5m_input_tokens"`
+		Hour *int `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
 
 	PromptTokensDetails struct {
 		CachedTokens *int `json:"cached_tokens"`
@@ -148,6 +154,17 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 			wire.OutputTokensDetails.ThinkingTokens,
 		),
 	}
+	// Some gateways report only the lifetime breakdown. Prefer the total
+	// when it is present, including an explicit zero.
+	if write := wire.CacheCreation; usage.CacheCreationInputTokens == nil && (write.Five != nil || write.Hour != nil) {
+		total := 0
+		for _, n := range []*int{write.Five, write.Hour} {
+			if n != nil && *n >= 0 && *n <= int(^uint(0)>>1)-total {
+				total += *n
+			}
+		}
+		usage.CacheCreationInputTokens = &total
+	}
 	usage.CacheReadIncluded = wire.CacheReadInputTokens == nil && (wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil)
 	usage.ReasoningIncluded = wire.CompletionTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ThinkingTokens != nil
 	if !usage.hasAny() {
@@ -176,6 +193,7 @@ func usageFromGoogleMetadata(raw json.RawMessage) *Usage {
 		OutputTokens:         meta.CandidatesTokenCount,
 		TotalTokens:          meta.TotalTokenCount,
 		CacheReadInputTokens: meta.CachedContentTokenCount,
+		CacheReadIncluded:    meta.CachedContentTokenCount != nil,
 		ReasoningTokens:      meta.ThoughtsTokenCount,
 	}
 	if !usage.hasAny() {
