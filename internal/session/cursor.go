@@ -20,6 +20,7 @@ import (
 // each message it saves, so a run reads every message once. A Session is
 // used by one goroutine at a time.
 type Session struct {
+	window   *core.PromptWindow
 	Store    *Store
 	Number   string
 	Identity string
@@ -238,14 +239,19 @@ func (s *Session) SaveReply(ctx context.Context, response core.Response, model s
 		receipt = &counted
 	}
 	entry := Entry{
-		Role: core.RoleAssistant, Model: model, Receipt: receipt, Usage: response.Usage,
+		Role: core.RoleAssistant, Model: model, Receipt: receipt, Usage: response.Usage, Prefix: s.window.Snapshot(),
 		Incomplete: response.IncompleteReason != "" || response.CompletionError != nil,
 		Content:    Content{Blocks: core.ReplyBlocks(response)},
 	}
 	if len(response.ToolCalls) > 0 {
 		entry.Content.Tools = &core.ToolInteraction{Calls: response.ToolCalls}
 	}
-	return s.appendOne(ctx, entry)
+	msg, err := s.appendOne(ctx, entry)
+	if err == nil && s.window != nil {
+		s.window.Changed = false
+		s.window.Head = msg.ID
+	}
+	return msg, err
 }
 
 // SaveToolResults saves the results of a round of tool calls, with a note

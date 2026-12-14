@@ -89,7 +89,7 @@ func (s *Store) listLine(number string, m Message) string {
 	}
 	var words []string
 	for _, block := range c.Blocks {
-		if text, ok := block.(core.TextBlock); ok {
+		if text, ok := block.(core.TextBlock); ok && text.Host == "" {
 			words = append(words, strings.Fields(text.Text)...)
 		}
 	}

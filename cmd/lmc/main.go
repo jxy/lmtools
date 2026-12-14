@@ -59,7 +59,7 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	}
 	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, rb.Request, rb.Body, getOperationName(env.cfg))
 
-	resp, err := sendWithRetry(env.observe(ctx, "task", nil), newRetryClient(ctx, env.cfg), rb.Request)
+	resp, err := env.sendTask(ctx, newRetryClient(ctx, env.cfg), rb.Request, rb.Body, opts.Window)
 	if err != nil {
 		return out, err
 	}
@@ -191,7 +191,7 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 		Store: store,
 		Send: func(ctx context.Context, req *http.Request, body []byte) (*http.Response, error) {
 			logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, "tool_result_input")
-			return sendWithRetry(env.observe(ctx, "task", nil), retryClient, req)
+			return env.sendTask(ctx, retryClient, req, body, opts.Window)
 		},
 		ActualModel: rb.Model,
 	}

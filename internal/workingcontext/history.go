@@ -122,6 +122,9 @@ func Records(msg core.TypedMessage, ref string, index int) []Record {
 		r := Record{Ref: fmt.Sprintf("%s.%d", ref, i), Turn: index + 1, Kind: msg.Role}
 		switch b := v.(type) {
 		case core.TextBlock:
+			if b.Host != "" {
+				continue
+			}
 			r.Text = b.Text
 		case core.ToolUseBlock:
 			if IsHistoryTool(b.Name) {

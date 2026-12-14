@@ -28,6 +28,7 @@ var archivePrompt string
 type Writer func(context.Context, string, string) (string, error)
 
 type Engine struct {
+	WindowPrefix    *core.PromptWindow
 	TakeMaintenance func() *core.Maintenance
 	Binding         contextcfg.Binding
 	History         *History
@@ -465,6 +466,9 @@ func project(raw []core.TypedMessage, cp contextstate.Checkpoint, initial string
 						batch.Blocks = append(batch.Blocks, im)
 					}
 				case core.TextBlock:
+					if b.Host != "" {
+						continue
+					}
 					batch.Blocks = append(batch.Blocks, b)
 				}
 			}
@@ -1265,6 +1269,18 @@ func (e *Engine) Project(ctx context.Context, raw []core.TypedMessage, refs []co
 	visible, cp, err := e.selectWindow(ctx, raw, refs, preview)
 	if err != nil {
 		return nil, err
+	}
+	if w := e.WindowPrefix; w != nil && cp.Count > 0 && w.Current.Boundary != cp.Prefix+"/"+cp.Tag {
+		w.Cut(cp.Prefix + "/" + cp.Tag)
+		visible = slices.Clone(visible)
+		for i, m := range visible {
+			switch m.Role {
+			case "system":
+				visible[i] = core.NewTextMessage("system", w.Current.System)
+			case "assistant":
+				visible[i].Blocks = core.FilterThinking(m.Blocks)
+			}
+		}
 	}
 	err = e.admit(ctx, visible, preview)
 	catalog := cp.Count == 0 && e.Binding.Initial != ""

@@ -33,7 +33,7 @@ func NewMemorySessionStoreWithUserBlocks(system string, userBlocks []Block) *Mem
 // NewMemorySessionStoreForRequest seeds tool follow-ups with the same system,
 // developer instruction, and user blocks as the initial request.
 func NewMemorySessionStoreForRequest(cfg RequestOptions, input string) *MemorySessionStore {
-	return newMemorySessionStore(cfg.GetEffectiveSystem(), cfg.Developer, UserMessageBlocks(input, cfg.Images))
+	return newMemorySessionStore(cfg.GetEffectiveSystem(), cfg.Developer, WithRunFacts(UserMessageBlocks(input, cfg.Images), cfg.RunFacts))
 }
 
 func newMemorySessionStore(system, developer string, userBlocks []Block) *MemorySessionStore {

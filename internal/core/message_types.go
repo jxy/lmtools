@@ -9,6 +9,7 @@ type Block interface {
 
 // TextBlock represents a text content block
 type TextBlock struct {
+	Host string `json:"host,omitempty"`
 	Text string
 }
 

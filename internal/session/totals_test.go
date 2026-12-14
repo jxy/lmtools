@@ -21,3 +21,44 @@ func TestBranchCountsSharedCheckpointOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowPersistsAndFiltersOnlyOldThinking(t *testing.T) {
+	store := newStore(t)
+	legacy := conversation(t, store)
+	_, err := legacy.SaveReply(t.Context(), core.Response{Blocks: []core.Block{core.ReasoningBlock{Provider: "anthropic", Type: "thinking", Signature: "old"}, core.TextBlock{Text: "answer"}}}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(at Ref, c Change) *Plan {
+		p, err := store.Prepare(t.Context(), at, c, Turn{Prompt: "question"}, core.RequestOptions{ToolEnabled: true, Window: &core.PromptWindow{}, RunFacts: "[lmc] facts"}, PendingToolExecute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := ask(legacy.Ref(), Change{})
+	if p.window.Current.OmitThrough != legacy.Head {
+		t.Fatal("legacy prefix not reset")
+	}
+	p.window.Current.System = "saved"
+	s := commit(t, p)
+	if _, err := s.SaveReply(t.Context(), core.Response{Blocks: []core.Block{core.ReasoningBlock{Provider: "anthropic", Type: "thinking", Signature: "new"}, core.TextBlock{Text: "answer"}}}, "m"); err != nil {
+		t.Fatal(err)
+	}
+	p = ask(s.Ref(), Change{})
+	var sig []string
+	for _, msg := range p.Messages {
+		for _, block := range msg.Blocks {
+			if r, ok := block.(core.ReasoningBlock); ok {
+				sig = append(sig, r.Signature)
+			}
+		}
+	}
+	if len(sig) != 1 || sig[0] != "new" || p.window.Current.System != "saved" {
+		t.Fatalf("thinking %v system %s", sig, p.window.Current.System)
+	}
+	replacement := "replacement"
+	if ask(s.Ref(), Change{System: &replacement}).window.Current.OmitThrough != s.Head {
+		t.Fatal("explicit prompt retained old thinking")
+	}
+}

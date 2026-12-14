@@ -41,9 +41,21 @@ func (s *Store) view(h History, identity string, settings Settings, opts core.Re
 		t.lead = 1
 	}
 	typed := h.Typed()
+	facts := map[string]string{}
+	for _, m := range h.Messages {
+		if p := m.Prefix; p != nil && p.FactsAfter != "" {
+			facts[p.FactsAfter] = p.Facts
+		}
+	}
 	for i, m := range h.Messages {
 		if m.Role == core.RoleSystem {
 			continue
+		}
+		if w := opts.Window; w != nil && w.Ready && m.ID <= w.Current.OmitThrough && m.Role == core.RoleAssistant {
+			typed[i].Blocks = core.FilterThinking(typed[i].Blocks)
+		}
+		if f := facts[m.ID]; f != "" {
+			typed[i].Blocks = core.WithRunFacts(typed[i].Blocks, f)
 		}
 		v.Messages = append(v.Messages, typed[i])
 		v.Refs = append(v.Refs, contextstate.Ref{

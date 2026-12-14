@@ -157,6 +157,9 @@ func (s *Store) SettingsAt(at Ref) (Settings, error) {
 // so an empty one with tools sends the tool texts alone, and without tools
 // no system message.
 func SystemPrompt(s Settings, opts core.RequestOptions) string {
+	if w := opts.Window; w != nil && w.Ready {
+		return w.Current.System
+	}
 	if !opts.ToolEnabled {
 		if s.System != nil {
 			return *s.System

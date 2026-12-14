@@ -94,7 +94,9 @@ func BuildRequest(cfg RequestOptions, input string) (*http.Request, []byte, erro
 
 	// Add user message: the prompt and any -image attachments.
 	if input != "" || len(cfg.Images) > 0 {
-		messages = append(messages, NewUserMessage(input, cfg.Images))
+		user := NewUserMessage(input, cfg.Images)
+		user.Blocks = WithRunFacts(user.Blocks, cfg.RunFacts)
+		messages = append(messages, user)
 	}
 
 	// Prepare options
@@ -486,6 +488,13 @@ func BuildChatRequest(cfg RequestOptions, typedMessages []TypedMessage, opts Cha
 	// Determine system prompt
 	system, systemExplicit := resolvedBuildSystemPrompt(cfg, opts.SystemOverride, opts.SystemOverrideSet)
 
+	if w := cfg.Window; w != nil && w.Ready {
+		system = w.Current.System
+		systemExplicit = true
+		if cfg.ToolEnabled {
+			opts.ToolDefs = w.Current.Tools
+		}
+	}
 	// Use the existing unified builder
 	return buildChatRequestFromTyped(cfg, typedMessages, model, system, systemExplicit, opts.ToolDefs, nil, opts.Stream)
 }

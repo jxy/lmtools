@@ -143,6 +143,10 @@ var afterTurnCommitForTest func(*session.Session)
 // equivalent curl command or send it and handle the response. opts is the
 // turn's own copy of the options; nothing here mutates the caller's.
 func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in turnInput) (out turnOutcome, err error) {
+	opts.RunFacts = core.RunFacts(opts, env.approver != nil)
+	if env.store != nil && !opts.Embed {
+		opts.Window = &core.PromptWindow{}
+	}
 	env.window = turnContextWindow(env, opts)
 	if err := core.ValidateDeveloperTurn(opts, in.text); err != nil {
 		return out, err
@@ -198,6 +202,7 @@ func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in tur
 		return out, err
 	}
 	opts = config.UseSystemPrompt(opts, plan.Settings)
+	env.window = turnContextWindow(env, opts)
 	executed, err := sendTurn(ctx, env, opts, in.text, plan)
 	if executed.Session != nil {
 		out.Session = executed.Session

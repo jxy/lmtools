@@ -337,7 +337,7 @@ func TestMatrixREPLCompactAndHandoff(t *testing.T) {
 	requireLacks(t, m.last(), old)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	requireContains(t, m.bodies[1], old, string(mustJSON(t, strings.TrimSpace(prompts.NotebookHandoff))))
+	requireContains(t, m.bodies[1], old, strings.Trim(string(mustJSON(t, strings.TrimSpace(prompts.NotebookHandoff))), `"`))
 	for _, body := range m.bodies[1:4] {
 		requireLacks(t, body, "NEXT-USER-ONLY", "data:image/png")
 	}
@@ -385,7 +385,7 @@ func TestMatrixREPLCompactNotebookFailures(t *testing.T) {
 		t.Fatalf("empty handoff: %v, %d additional requests\n%s", err, m.requests()-before, stderr)
 	}
 	requireContains(t, stderr, "notebook handoff returned no final answer", "still awaits an answer", "1 REPL turn(s) failed")
-	requireContains(t, m.last(), old, string(mustJSON(t, strings.TrimSpace(prompts.NotebookHandoff))))
+	requireContains(t, m.last(), old, strings.Trim(string(mustJSON(t, strings.TrimSpace(prompts.NotebookHandoff))), `"`))
 	requireLacks(t, m.last(), "HANDOFF-TEXT")
 
 	m.mu.Lock()

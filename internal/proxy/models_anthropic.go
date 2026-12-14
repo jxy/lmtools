@@ -33,9 +33,10 @@ type AnthropicRequest struct {
 
 // AnthropicThinking represents the thinking configuration for Claude models.
 type AnthropicThinking struct {
-	Type         string `json:"type"`
-	BudgetTokens int    `json:"budget_tokens,omitempty"`
-	Display      string `json:"display,omitempty"`
+	BlockBinding *json.RawMessage `json:"block_binding,omitempty"`
+	Type         string           `json:"type"`
+	BudgetTokens int              `json:"budget_tokens,omitempty"`
+	Display      string           `json:"display,omitempty"`
 }
 
 func adaptiveSummarizedThinking() *AnthropicThinking {

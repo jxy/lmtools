@@ -40,6 +40,7 @@ type Plan struct {
 	// saved, empty when it saved none.
 	SettingsRecord string
 
+	window   *core.PromptWindow
 	store    *Store
 	start    Ref
 	identity string
@@ -116,6 +117,8 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 		recorded := settings
 		p.entries = append(p.entries, Entry{Role: core.RoleSystem, Time: now, Settings: &recorded})
 	}
+	bindPrefix(h, settings, opts)
+	p.window = opts.Window
 	p.View = s.view(h, p.identity, settings, opts, nil)
 	if turn.Pin != nil {
 		pin := *turn.Pin
@@ -154,10 +157,17 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 	}
 	if turn.hasPrompt() {
 		blocks := core.UserMessageBlocks(turn.Prompt, turn.Images)
+		if opts.Window == nil || opts.Window.Changed {
+			blocks = core.WithRunFacts(blocks, opts.RunFacts)
+		}
 		p.Messages = append(p.Messages, core.TypedMessage{Role: string(core.RoleUser), Blocks: blocks})
 		p.entries = append(p.entries, Entry{Role: core.RoleUser, Time: now, Content: Content{Blocks: blocks}})
 	} else if !p.Pending && !awaitsAnswer(h) {
 		return nil, errors.New("nothing to answer: the conversation ends with an answer, so this run needs a prompt")
+	} else if w := opts.Window; w != nil && w.Changed && opts.RunFacts != "" && len(p.Messages) > 0 {
+		last := &p.Messages[len(p.Messages)-1]
+		last.Blocks = core.WithRunFacts(last.Blocks, opts.RunFacts)
+		w.Current.FactsAfter = start.Message
 	}
 	return p, nil
 }
@@ -188,7 +198,7 @@ func (p *Plan) Commit(ctx context.Context) (*Session, error) {
 		return nil, errors.New("request plan already committed")
 	}
 	p.committed = true
-	sess := &Session{Store: p.store, Number: p.start.Session, Identity: p.identity, Head: p.start.Message, receipt: p.Transcript.receipt}
+	sess := &Session{Store: p.store, window: p.window, Number: p.start.Session, Identity: p.identity, Head: p.start.Message, receipt: p.Transcript.receipt}
 	if sess.Number == "" {
 		info, old, err := p.store.Create(ctx)
 		if err != nil {

@@ -178,6 +178,9 @@ func showMessage(w io.Writer, m Message, c Content, tree Tree, knownCalls map[st
 	for _, block := range c.Blocks {
 		switch b := block.(type) {
 		case core.TextBlock:
+			if b.Host != "" {
+				continue
+			}
 			if !isToolResults(c) || strings.TrimSpace(b.Text) != "" {
 				if text := strings.TrimRight(b.Text, "\n"); text != "" {
 					fmt.Fprintln(w, text)

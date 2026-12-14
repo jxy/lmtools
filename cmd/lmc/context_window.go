@@ -66,7 +66,8 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 	definitions := toolDefinitionsForOptions(opts)
 	schemas, _ := json.Marshal(definitions)
 	e := &workingcontext.Engine{
-		Binding: opts.Context, History: history, CanReadHistory: canRead,
+		WindowPrefix: opts.Window,
+		Binding:      opts.Context, History: history, CanReadHistory: canRead,
 		WriterProfile: fmt.Sprintf("%s/%s/%s/%t", opts.Provider, core.EffectiveChatModel(opts), opts.Effort, opts.OpenAIResponses),
 		ExtraTokens:   (len(schemas)+len(opts.JSONSchema))/2 + 128, SchemaTokens: len(opts.JSONSchema) / 2, Notice: env.notifier.Infof,
 		Sizing: sizingIdentity(opts, schemas),
@@ -98,6 +99,8 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 	}
 	ask := func(ctx context.Context, instructions, source string, measure bool) (core.Response, error) {
 		writer := opts
+		writer.Window = nil
+		writer.RunFacts = ""
 		writer.ToolEnabled = false
 		writer.MCP = nil
 		writer.StreamChat = false

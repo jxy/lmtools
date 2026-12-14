@@ -33,6 +33,9 @@ func AdvertisedTools(cfg RequestOptions) []ToolDefinition {
 	if !cfg.ToolEnabled {
 		return nil
 	}
+	if cfg.Window != nil && cfg.Window.Ready {
+		return cfg.Window.Current.Tools
+	}
 	tools := GetBuiltinTools(cfg)
 	if cfg.MCP != nil {
 		tools = append(tools, MCPToolDefinitions(cfg.MCP.Tools())...)
