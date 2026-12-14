@@ -324,8 +324,14 @@ func AnthropicRequestToTyped(req *AnthropicRequest) TypedRequest {
 
 	// Convert tool choice
 	if req.ToolChoice != nil {
+		// The internal mandatory choice is required. A streamed Chat or
+		// converted Responses request may pass through Messages as well.
+		choice := req.ToolChoice.Type
+		if choice == "any" {
+			choice = "required"
+		}
 		typed.ToolChoice = &core.ToolChoice{
-			Type: req.ToolChoice.Type,
+			Type: choice,
 			Name: req.ToolChoice.Name,
 		}
 	}

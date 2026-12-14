@@ -8,9 +8,9 @@ requests preserve unknown fields in the raw body. Chat and Messages handlers
 omit unknown top-level fields when they encode the parsed request.
 [Endpoint list and examples](../README.md#supported-endpoints)
 
-For a required tool call, Messages and Responses conversions send `"any"`
-to OpenAI Chat and `AUTO` to Google. Streamed Chat requests to Google also
-use `AUTO` for `tool_choice: "required"`, allowing a reply without a tool call.
+With a function available, required tool selection maps to `required` on
+Chat, `{"type":"any"}` on Messages and `ANY` on Google. Buffered and
+streamed requests follow the same rule.
 
 ## Canonical Internal Request Fields
 
@@ -98,8 +98,7 @@ passes `top_k` separately to the Google renderer, and Responses handles
   `output_config.format` maps to OpenAI or Google JSON output controls.
 - For a function tool, a named Messages `tool_choice` selects that
   function on Chat and sets Google's mode to `ANY` with that one allowed
-  function. Messages `{"type":"any"}` reaches Chat as the literal string
-  `"any"` and Google as `AUTO`.
+  function. Messages `{"type":"any"}` selects `"required"` on Chat and `ANY` on Google.
 - Streaming responses use Anthropic SSE events. On native streaming routes
   the proxy starts idle pings once the upstream returns HTTP 200. The
   default interval is 15 seconds. Legacy Argo streams text directly and
@@ -237,8 +236,7 @@ passes `top_k` separately to the Google renderer, and Responses handles
   thinking budget. The streamed request omits `thinkingConfig`. With both
   sampling controls supplied, the buffered request carries both and the
   streamed request carries `temperature`. A Chat `tool_choice` of
-  `"required"` selects `ANY` on buffered Google requests and `AUTO`
-  on streamed requests.
+  `"required"` selects `ANY` on Google in both modes.
 - Direct Chat routes forward `input_audio` to the backend. The Google
   buffered route represents it as a text placeholder. Conversion to
   Anthropic, legacy Argo, or streaming Google Chat rejects audio input.
@@ -333,8 +331,8 @@ passes `top_k` separately to the Google renderer, and Responses handles
   tools such as `web_search_preview` and `file_search` are dropped with a warning.
 - With a function tool present, converted `tool_choice: "required"` sends
   `{"type":"any"}` to Anthropic and `"required"` to native Argo Chat.
-  On the OpenAI Chat conversion it sends `"any"`, and on Google it sends
-  `AUTO`. This applies to both buffered and streamed Responses requests.
+  The OpenAI Chat conversion sends `"required"` and Google receives
+  `ANY`. This applies to both buffered and streamed Responses requests.
 
 ### Stored responses and conversations
 
