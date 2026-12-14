@@ -418,6 +418,12 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-log-level LEVEL` | Choose `DEBUG`, `INFO` (default), `WARN`, or `ERROR`. |
 | `-version` | Print the build version and exit. |
 
+After multiple provider attempts, lmc reports a run total on stderr with
+task, checkpoint writer and sizing costs in tokens. Input includes cached
+tokens once. Unknown and partial attempts are counted separately.
+`-show` and `-show-sessions` show saved branch usage. Branches can share
+replies and checkpoints, so adding their totals can count the same work twice.
+
 ## notebook
 
 Give a project a directory of Markdown notes so another conversation can

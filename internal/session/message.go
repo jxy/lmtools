@@ -27,6 +27,7 @@ type Message struct {
 	Pin *contextstate.PinChange `json:"pin,omitempty"`
 	// Receipt, on a reply, records the window it was produced with.
 	Receipt *contextstate.Receipt `json:"receipt,omitempty"`
+	Usage   *core.Usage           `json:"usage,omitempty"`
 }
 
 // Content is what a message says: its typed blocks, and for a message that
@@ -48,6 +49,7 @@ type Entry struct {
 	Settings   *Settings
 	Pin        *contextstate.PinChange
 	Receipt    *contextstate.Receipt
+	Usage      *core.Usage
 	Content    Content
 }
 

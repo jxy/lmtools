@@ -30,6 +30,7 @@ type Ref struct {
 
 // Receipt is what a reply records of the window it was produced with.
 type Receipt struct {
+	Maintenance *core.Maintenance `json:"maintenance,omitempty"`
 	// Count is the number of messages the window's checkpoint covers, and
 	// Prefix and Tag find that checkpoint.
 	Count     int    `json:"count"`
@@ -66,7 +67,8 @@ type Receipt struct {
 
 // Checkpoint replaces the first Count messages of a history with a handoff.
 type Checkpoint struct {
-	Tag string `json:"-"`
+	Maintenance *core.Maintenance `json:"maintenance,omitempty"`
+	Tag         string            `json:"-"`
 	// Window and Threshold are the budget the handoff was written for. Only
 	// a different budget makes a cut rebuild from the original records.
 	Window    int    `json:"window,omitempty"`

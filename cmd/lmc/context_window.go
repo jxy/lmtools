@@ -20,9 +20,20 @@ type quietCheckpointOutput struct{}
 func (quietCheckpointOutput) HandleStreamEvent(core.ResponseStreamEvent) {}
 func (quietCheckpointOutput) HandleResponseComplete(core.Response)       {}
 
-type checkpointNotifier struct{ core.Notifier }
+type checkpointNotifier struct {
+	core.Notifier
+	sizing bool
+}
 
 func (n checkpointNotifier) ReportUsage(u *core.Usage, _ bool) {
+	if n.sizing {
+		if reporter, ok := n.Notifier.(interface{ ReportSizingUsage(*core.Usage) }); ok {
+			reporter.ReportSizingUsage(u)
+		} else if u != nil {
+			n.Infof("Sizing tokens: %s", u.DisplaySummary())
+		}
+		return
+	}
 	if reporter, ok := n.Notifier.(interface{ ReportCheckpointUsage(*core.Usage) }); ok {
 		reporter.ReportCheckpointUsage(u)
 		return
@@ -60,17 +71,30 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		ExtraTokens:   (len(schemas)+len(opts.JSONSchema))/2 + 128, SchemaTokens: len(opts.JSONSchema) / 2, Notice: env.notifier.Infof,
 		Sizing: sizingIdentity(opts, schemas),
 	}
+	var pending core.Maintenance
+	e.TakeMaintenance = func() *core.Maintenance {
+		if pending == (core.Maintenance{}) {
+			return nil
+		}
+		result := pending
+		pending = core.Maintenance{}
+		return &result
+	}
 	send := func(ctx context.Context, cfg core.RequestOptions, messages []core.TypedMessage, tools []core.ToolDefinition, op string) (core.Response, error) {
 		req, body, err := core.BuildChatRequest(cfg, messages, core.ChatBuildOptions{ToolDefs: tools})
 		if err != nil {
 			return core.Response{}, err
 		}
 		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
-		resp, err := sendWithRetry(ctx, newRetryClient(ctx, env.cfg), req)
+		purpose := "writer"
+		if strings.HasPrefix(op, "context_measure") {
+			purpose = "sizing"
+		}
+		resp, err := sendWithRetry(env.observe(ctx, purpose, &pending), newRetryClient(ctx, env.cfg), req)
 		if err != nil {
 			return core.Response{}, err
 		}
-		return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
+		return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, purpose == "sizing"}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
 	}
 	ask := func(ctx context.Context, instructions, source string, measure bool) (core.Response, error) {
 		writer := opts

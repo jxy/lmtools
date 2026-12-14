@@ -444,6 +444,7 @@ func runREPL(ctx context.Context, endStartup func(), signals *replSignals, cfg *
 		approver.quietCancel = true
 		env.approver = approver
 	}
+	defer env.reportTotals()
 	loop := &replLoop{
 		env:      env,
 		base:     opts,

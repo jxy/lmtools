@@ -59,6 +59,7 @@ func (s *Store) Show(ctx context.Context, w io.Writer, at Ref, options ShowOptio
 	if options.LastTurns > 0 {
 		start = lastTurnsStart(h, options.LastTurns)
 	}
+	showBranchUsage(w, tree, h.Messages[len(h.Messages)-1].ID)
 	knownCalls := make(map[string]core.ToolCall)
 	if start > 0 {
 		fmt.Fprintf(w, "Conversation %s, last %s:\n\n", at, core.Plural(options.LastTurns, "turn"))

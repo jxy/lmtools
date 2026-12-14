@@ -28,16 +28,17 @@ var archivePrompt string
 type Writer func(context.Context, string, string) (string, error)
 
 type Engine struct {
-	Binding        contextcfg.Binding
-	History        *History
-	Write          Writer
-	CountText      func(context.Context, string) (int, error)
-	CountMessages  func(context.Context, []core.TypedMessage) (int, error)
-	CanReadHistory bool
-	counts         map[sizingKey]int
-	Notice         func(string, ...any)
-	ExtraTokens    int
-	SchemaTokens   int // answer schema omitted from native sizing requests
+	TakeMaintenance func() *core.Maintenance
+	Binding         contextcfg.Binding
+	History         *History
+	Write           Writer
+	CountText       func(context.Context, string) (int, error)
+	CountMessages   func(context.Context, []core.TypedMessage) (int, error)
+	CanReadHistory  bool
+	counts          map[sizingKey]int
+	Notice          func(string, ...any)
+	ExtraTokens     int
+	SchemaTokens    int // answer schema omitted from native sizing requests
 	// Sizing identifies what a measured size depends on besides the
 	// messages: the endpoint, the model and wire, the reasoning settings,
 	// and the tool and answer schemas a request carries.
@@ -737,7 +738,7 @@ func shortTail(raw []core.TypedMessage, refs []contextstate.Ref, end, limit int)
 func (e *Engine) Receipt() *contextstate.Receipt {
 	first := e.current.Count == 0
 	r := &contextstate.Receipt{
-		Count: e.current.Count, Prefix: e.current.Prefix, Tag: e.current.Tag, PinDigest: e.current.PinDigest, Deferred: e.deferred,
+		Maintenance: e.current.Maintenance, Count: e.current.Count, Prefix: e.current.Prefix, Tag: e.current.Tag, PinDigest: e.current.PinDigest, Deferred: e.deferred,
 		ManualCheckpoint: e.Binding.ManualCheckpoint,
 		CatalogSent:      first && e.sentInitial, CatalogOmitted: first && e.omitInitial,
 		Notebook: e.Binding.Notebook, View: e.Binding.NotebookView(),
@@ -785,6 +786,7 @@ func (e *Engine) writerBase(ctx context.Context, previous contextstate.Checkpoin
 }
 
 func derivedCheckpointTag(settings string, cp contextstate.Checkpoint) string {
+	cp.Maintenance = nil // Accounting is independent of checkpoint identity.
 	data, _ := json.Marshal(cp)
 	digest := sha256.Sum256(append([]byte(settings), data...))
 	return hex.EncodeToString(digest[:12])
@@ -1029,6 +1031,15 @@ func (e *Engine) writeCheckpoint(ctx context.Context, raw []core.TypedMessage, r
 		// Report the size, but leave this candidate unpublished so the
 		// operator can retry a writer that produced an oversized summary.
 		return next, nil
+	}
+	if !preview && e.TakeMaintenance != nil {
+		if use := e.TakeMaintenance(); use != nil {
+			if next.Maintenance != nil {
+				use.Writer.Add(next.Maintenance.Writer)
+				use.Sizing.Add(next.Maintenance.Sizing)
+			}
+			next.Maintenance = use
+		}
 	}
 	if stored && !preview {
 		if !cached && !next.Fallback {

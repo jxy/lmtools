@@ -38,6 +38,12 @@ func (n *StdNotifier) BeginTurn() { n.response = 0 }
 
 func (n *StdNotifier) SetUsageEnabled(enabled bool) { n.hideUsage = !enabled }
 
+func (n *StdNotifier) ReportSizingUsage(u *core.Usage) {
+	if !n.hideUsage && u != nil {
+		n.Promptf("Sizing tokens: %s\n", u.DisplaySummary())
+	}
+}
+
 // ReportCheckpointUsage keeps maintenance inference out of user-response numbering.
 func (n *StdNotifier) ReportCheckpointUsage(u *core.Usage) {
 	if !n.hideUsage && u != nil {

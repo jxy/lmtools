@@ -48,6 +48,10 @@ func (s *Store) List(w io.Writer) error {
 // its line's indentation; alternatives each start a branch.
 func (s *Store) listTree(w io.Writer, number string, tree Tree, parent, indent string) {
 	children := tree.Children[parent]
+	if len(children) == 0 {
+		showBranchUsage(w, tree, parent)
+		return
+	}
 	if len(children) == 1 {
 		id := children[0]
 		fmt.Fprintf(w, "  %s%s\n", indent, s.listLine(number, tree.Messages[id]))

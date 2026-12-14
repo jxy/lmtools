@@ -238,7 +238,7 @@ func (s *Session) SaveReply(ctx context.Context, response core.Response, model s
 		receipt = &counted
 	}
 	entry := Entry{
-		Role: core.RoleAssistant, Model: model, Receipt: receipt,
+		Role: core.RoleAssistant, Model: model, Receipt: receipt, Usage: response.Usage,
 		Incomplete: response.IncompleteReason != "" || response.CompletionError != nil,
 		Content:    Content{Blocks: core.ReplyBlocks(response)},
 	}

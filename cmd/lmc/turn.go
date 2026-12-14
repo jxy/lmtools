@@ -19,6 +19,7 @@ import (
 // and the operator surfaces, decided once at startup. A single run builds one
 // and runs one turn with it.
 type turnEnv struct {
+	usage  runUsage
 	window *workingcontext.Engine
 	cfg    *config.Config
 	// store is the sessions directory, nil with -no-session.

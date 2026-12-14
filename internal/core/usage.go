@@ -18,8 +18,8 @@ type Usage struct {
 	CacheReadInputTokens     *int
 	CacheCreationInputTokens *int
 	ReasoningTokens          *int
-	cacheReadIncluded        bool
-	reasoningIncluded        bool
+	CacheReadIncluded        bool
+	ReasoningIncluded        bool
 }
 
 // MeasuredInput returns the prompt footprint for a sizing probe. On Anthropic
@@ -148,8 +148,8 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 			wire.OutputTokensDetails.ThinkingTokens,
 		),
 	}
-	usage.cacheReadIncluded = wire.CacheReadInputTokens == nil && (wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil)
-	usage.reasoningIncluded = wire.CompletionTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ThinkingTokens != nil
+	usage.CacheReadIncluded = wire.CacheReadInputTokens == nil && (wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil)
+	usage.ReasoningIncluded = wire.CompletionTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ThinkingTokens != nil
 	if !usage.hasAny() {
 		return nil
 	}
@@ -230,10 +230,10 @@ func (u *Usage) MergedWith(next *Usage) *Usage {
 	merged.CacheCreationInputTokens = firstReported(next.CacheCreationInputTokens, u.CacheCreationInputTokens)
 	merged.ReasoningTokens = firstReported(next.ReasoningTokens, u.ReasoningTokens)
 	if next.CacheReadInputTokens != nil {
-		merged.cacheReadIncluded = next.cacheReadIncluded
+		merged.CacheReadIncluded = next.CacheReadIncluded
 	}
 	if next.ReasoningTokens != nil {
-		merged.reasoningIncluded = next.reasoningIncluded
+		merged.ReasoningIncluded = next.ReasoningIncluded
 	}
 	return &merged
 }
@@ -255,16 +255,16 @@ func (u *Usage) DisplaySummary() string {
 		}
 		parts = append(parts, part)
 	}
-	add("input", u.InputTokens, "cached", u.CacheReadInputTokens, u.cacheReadIncluded)
-	add("output", u.OutputTokens, "reasoning", u.ReasoningTokens, u.reasoningIncluded)
+	add("input", u.InputTokens, "cached", u.CacheReadInputTokens, u.CacheReadIncluded)
+	add("output", u.OutputTokens, "reasoning", u.ReasoningTokens, u.ReasoningIncluded)
 	detail := func(label string, value *int, grouped bool) {
 		if !grouped && value != nil && *value != 0 {
 			add(label, value, "", nil, false)
 		}
 	}
-	detail("cache read", u.CacheReadInputTokens, u.cacheReadIncluded && u.InputTokens != nil)
+	detail("cache read", u.CacheReadInputTokens, u.CacheReadIncluded && u.InputTokens != nil)
 	detail("cache write", u.CacheCreationInputTokens, false)
-	detail("reasoning", u.ReasoningTokens, u.reasoningIncluded && u.OutputTokens != nil)
+	detail("reasoning", u.ReasoningTokens, u.ReasoningIncluded && u.OutputTokens != nil)
 	add("total", u.TotalTokens, "", nil, false)
 	return strings.Join(parts, " | ")
 }
