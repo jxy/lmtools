@@ -773,7 +773,7 @@ func newCommand(ctx context.Context, cmdArgs *UniversalCommandArgs) *exec.Cmd {
 // command that never ran. Reported as an ordinary failure it read as "Failed in
 // 0ms: chdir /no/such/dir", which describes a command that ran instantly and
 // says nothing about the zero bytes it did not write.
-func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w *outputCapture) (started bool, err error) {
+func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w *outputCapture) (started bool, status string, err error) {
 	timeout := commandTimeout(cmdArgs.Timeout, e.defaultTimeout)
 	if cmdArgs.Timeout > MaxCommandTimeoutSeconds && e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("Command timeout %ds exceeds the %ds maximum; using %v",
@@ -783,6 +783,7 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 	defer cancel()
 
 	cmd := newCommand(ctx, cmdArgs)
+	isolateCommand(cmd)
 
 	// A descendant that inherits the captured output pipe keeps it open after
 	// the direct child exits, and Wait blocks on the pipe rather than on the
@@ -794,7 +795,17 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 
 	// Capture streams that were not redirected to files.
 	err = runCommandWithIO(ctx, cmd, cmdArgs, w)
-	return cmd.Process != nil, classifyCommandOutcome(err, ctx.Err(), timeout)
+	err = classifyCommandOutcome(err, ctx.Err(), timeout)
+	if cmd.ProcessState != nil {
+		if stdErrors.Is(err, context.DeadlineExceeded) {
+			status = fmt.Sprintf("stopped at the %s timeout, timeout accepts up to %d seconds", timeout, MaxCommandTimeoutSeconds)
+		} else if cmd.ProcessState.ExitCode() >= 0 {
+			status = fmt.Sprintf("exit %d", cmd.ProcessState.ExitCode())
+		} else {
+			status = exitDescription(cmd.ProcessState)
+		}
+	}
+	return cmd.Process != nil, status, err
 }
 
 // classifyCommandOutcome decides what actually ended the command.
@@ -969,11 +980,14 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 
 	// Execute the command
 	capture := e.capture(exec.call)
-	started, err := e.executeCommand(ctx, cmdArgs, capture)
+	started, status, err := e.executeCommand(ctx, cmdArgs, capture)
 
 	// Record results
 	result.Elapsed = int64(time.Since(start).Milliseconds())
 	capture.finish(&result)
+	if started && status != "" {
+		result.CommandStatus = fmt.Sprintf("[lmc] %s in %d ms", status, result.Elapsed)
+	}
 	if err != nil {
 		result.Error = err.Error()
 		result.NotRun = !started

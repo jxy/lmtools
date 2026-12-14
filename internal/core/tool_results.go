@@ -36,6 +36,12 @@ func ToolResultBlockFromResult(result ToolResult, name string) ToolResultBlock {
 		block.IsError = true
 		block.Content = formatFailedToolResultContent(result)
 	}
+	if result.CommandStatus != "" && !result.NotRun {
+		if block.Content != "" && block.Content[len(block.Content)-1] != '\n' {
+			block.Content += "\n"
+		}
+		block.Content += result.CommandStatus
+	}
 	return block
 }
 

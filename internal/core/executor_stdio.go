@@ -38,7 +38,7 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 	// Truncating an output file is destructive and irreversible, so the
 	// failures os/exec would otherwise only surface from Start have to be
 	// resolved before it happens.
-	if args.StdoutFile != "" || args.StderrFile != "" {
+	if cmd.Dir != "" || args.StdoutFile != "" || args.StderrFile != "" {
 		if err := verifyCommandCanStart(cmd); err != nil {
 			return err
 		}

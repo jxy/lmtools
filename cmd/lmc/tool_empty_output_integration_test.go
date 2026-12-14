@@ -100,8 +100,8 @@ func TestToolLoopSurvivesCommandWithNoOutput(t *testing.T) {
 	if !present {
 		t.Fatalf("tool message = %#v, want an explicit content field", toolMsg)
 	}
-	if content != "" {
-		t.Fatalf("content = %#v, want the empty string for a command with no output", content)
+	if !strings.HasPrefix(fmt.Sprint(content), "[lmc] exit 0 in ") {
+		t.Fatalf("content = %#v, want only the status for a command with no output", content)
 	}
 }
 

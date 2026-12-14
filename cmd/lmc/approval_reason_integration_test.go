@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"lmtools/internal/core"
 	lmerrors "lmtools/internal/errors"
@@ -175,17 +176,20 @@ func testApprovalDraftRoundTrip(t *testing.T, test approvalDraftCase) {
 				denial = "user denied permission"
 			}
 			modelText := "Command was not executed.\n" + denial
-			if test.approved {
-				modelText = ""
+			matches := func(content any) bool {
+				if test.approved {
+					return strings.HasPrefix(fmt.Sprint(content), "[lmc] exit 0 in ")
+				}
+				return content == modelText
 			}
 			found := false
 			for _, raw := range body[key].([]interface{}) {
 				item := raw.(map[string]interface{})
 				if responses && item["type"] == "function_call_output" {
-					found = item["call_id"] == "denied-1" && item["output"] == modelText
+					found = item["call_id"] == "denied-1" && matches(item["output"])
 				}
 				if !responses && item["role"] == "tool" {
-					found = item["tool_call_id"] == "denied-1" && item["content"] == modelText
+					found = item["tool_call_id"] == "denied-1" && matches(item["content"])
 				}
 			}
 			if !found {

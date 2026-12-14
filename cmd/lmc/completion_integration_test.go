@@ -358,7 +358,7 @@ func TestCLIToolFollowupCompletionPersistsWithoutRerunning(t *testing.T) {
 						for _, block := range message.Blocks {
 							if result, ok := block.(core.ToolResultBlock); ok {
 								results++
-								if result.Content != "TOOL_RESULT" {
+								if !strings.HasPrefix(result.Content, "TOOL_RESULT\n[lmc] exit 0 in ") {
 									t.Fatalf("saved tool result=%q", result.Content)
 								}
 							}
@@ -374,9 +374,9 @@ func TestCLIToolFollowupCompletionPersistsWithoutRerunning(t *testing.T) {
 					if err != nil || stdout != `{"answer":437}` || len(requests()) != 3 {
 						t.Fatalf("resume stdout=%q, err=%v, inferences=%d; stderr:\n%s", stdout, err, len(requests()), stderr)
 					}
-					resultField := `"content":"TOOL_RESULT"`
+					resultField := `"content":"TOOL_RESULT\n[lmc] exit 0 in `
 					if responses {
-						resultField = `"output":"TOOL_RESULT"`
+						resultField = `"output":"TOOL_RESULT\n[lmc] exit 0 in `
 					}
 					if strings.Count(requests()[2], resultField) != 1 {
 						t.Fatalf("resume did not carry exactly one completed tool result: %s", requests()[2])

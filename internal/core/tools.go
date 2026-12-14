@@ -116,12 +116,13 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
-	Capture *Capture `json:"capture,omitempty"`
-	ID      string   `json:"tool_call_id"`
-	Output  string   `json:"output"`
-	Error   string   `json:"error,omitempty"`
-	Code    string   `json:"code,omitempty"` // Error code for structured error handling
-	Elapsed int64    `json:"elapsed_ms"`
+	CommandStatus string   `json:"command_status,omitempty"`
+	Capture       *Capture `json:"capture,omitempty"`
+	ID            string   `json:"tool_call_id"`
+	Output        string   `json:"output"`
+	Error         string   `json:"error,omitempty"`
+	Code          string   `json:"code,omitempty"` // Error code for structured error handling
+	Elapsed       int64    `json:"elapsed_ms"`
 	// NotRun records that no process was created. The executor sets it rather
 	// than making renderers infer lifecycle state from error codes; elapsed time
 	// is meaningless when it is true. Omitempty preserves older session JSON.

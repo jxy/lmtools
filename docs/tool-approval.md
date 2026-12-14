@@ -62,6 +62,17 @@ For example, this rule allows `sort` to read `unsorted.txt` and write
 The sample files include both command forms and rules for sending images
 and invoking server tools. [Example whitelist](../examples/lmc/tool-whitelist.txt) · [Example blacklist](../examples/lmc/tool-blacklist.txt)
 
+### Command lifetime
+
+On Unix each command runs in its own session without a controlling
+terminal. A program that requires a terminal prompt must be run in your
+shell or configured for unattended input. On timeout or cancellation,
+lmc asks the command group to terminate and allows up to two seconds
+before forcing surviving group members to exit. A child that starts its
+own session can outlive the group. A normal exit leaves background jobs
+alone. A command that started returns a final host line with its elapsed
+time and exit status, signal or timeout.
+
 ### Files and output
 
 A redirection accepts a regular file or one of the permitted character

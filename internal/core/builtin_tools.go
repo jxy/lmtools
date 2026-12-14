@@ -171,7 +171,7 @@ func GetBuiltinUniversalCommandTool() []ToolDefinition {
 					},
 					"timeout": map[string]interface{}{
 						"type":        "integer",
-						"description": "Maximum runtime in seconds",
+						"description": fmt.Sprintf("Maximum runtime in seconds. Omit to use this run’s default. Values above %d are limited to %d.", MaxCommandTimeoutSeconds, MaxCommandTimeoutSeconds),
 					},
 				},
 				"required": []string{"command"},
