@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"lmtools/internal/core"
 	"net/http"
@@ -200,7 +201,7 @@ func TestViewImageToolOnChatWireSendsTheFileBackAndTheSessionKeepsIt(t *testing.
 		t.Fatalf("message after the tool message = %#v, want a user message carrying the image", userAfter)
 	}
 	parts, _ := userAfter["content"].([]interface{})
-	if len(parts) != 1 {
+	if len(parts) != 2 || !strings.Contains(fmt.Sprint(parts[1]), "[lmc] round 1 of") {
 		t.Fatalf("user message parts = %#v, want the image alone", userAfter["content"])
 	}
 	imagePart := parts[0].(map[string]interface{})
@@ -299,7 +300,7 @@ func TestViewImageToolOnAnthropicWireNestsTheImageInTheToolResult(t *testing.T) 
 	messages := server.body(t, 1)["messages"].([]interface{})
 	last := messages[len(messages)-1].(map[string]interface{})
 	content, _ := last["content"].([]interface{})
-	if last["role"] != "user" || len(content) != 1 {
+	if last["role"] != "user" || len(content) != 2 || !strings.Contains(fmt.Sprint(content[1]), "[lmc] round 1 of") {
 		t.Fatalf("last message = %#v, want a user message holding the tool result", last)
 	}
 	result := content[0].(map[string]interface{})

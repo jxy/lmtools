@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"lmtools/internal/core"
 	"lmtools/internal/mcp"
@@ -210,7 +211,7 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 		t.Fatalf("tool message = %#v", toolMsg)
 	}
 	parts, _ := follower["content"].([]interface{})
-	if follower["role"] != "user" || len(parts) != 1 {
+	if follower["role"] != "user" || len(parts) != 2 || !strings.Contains(fmt.Sprint(parts[1]), "[lmc] round 1 of") {
 		t.Fatalf("message after the tool message = %#v, want the image alone", follower)
 	}
 	imagePart := parts[0].(map[string]interface{})

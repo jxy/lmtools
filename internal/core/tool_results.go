@@ -17,6 +17,11 @@ func ToolResultsMessageBlocks(results []ToolResult, additionalText string, toolN
 	if additionalText != "" {
 		blocks = append(blocks, TextBlock{Text: additionalText})
 	}
+	if len(results) > 0 {
+		if line := results[len(results)-1].RoundLine; line != "" {
+			blocks = append(blocks, TextBlock{Text: line, Host: "round"})
+		}
+	}
 	return blocks
 }
 

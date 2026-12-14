@@ -191,6 +191,11 @@ func validateProviderCredentials(cfg Config) error {
 }
 
 func validateToolFlags(cfg Config) error {
+	switch cfg.RoundInfo {
+	case "", "full", "brief", "off":
+	default:
+		return fmt.Errorf("invalid -round-info %q: use full, brief or off", cfg.RoundInfo)
+	}
 	switch cfg.PromptCache {
 	case "", "auto", "off", "block", "previous", "1h":
 	default:

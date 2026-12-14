@@ -72,6 +72,9 @@ func TestContextNotebookResumeAndHistory(t *testing.T) {
 		}
 		system := string(input.Messages[0].Content)
 		last := input.Messages[len(input.Messages)-1]
+		if len(input.Messages) > 1 && input.Messages[len(input.Messages)-2].Role == "tool" && last.Role == "user" && strings.Contains(string(last.Content), "[lmc] round ") {
+			last = input.Messages[len(input.Messages)-2]
+		}
 		message := map[string]any{"role": "assistant", "content": "first answer"}
 		finish := "stop"
 		switch {

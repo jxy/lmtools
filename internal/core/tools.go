@@ -116,6 +116,7 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
+	RoundLine     string   `json:"round_line,omitempty"`
 	CommandStatus string   `json:"command_status,omitempty"`
 	Capture       *Capture `json:"capture,omitempty"`
 	ID            string   `json:"tool_call_id"`
@@ -159,7 +160,8 @@ type ToolChoice struct {
 
 // ToolExecutionConfig contains configuration for tool execution
 type ToolExecutionConfig struct {
-	Store SessionStore // Session storage abstraction
+	RoundLine func(int, Response, []ToolResult) string
+	Store     SessionStore // Session storage abstraction
 	// Send logs a tool round's request, with body its bytes, and sends it,
 	// as the turn's first request was sent. Without it the request is sent
 	// once through a plain HTTP client.
@@ -316,6 +318,9 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		// an outcome does not stop the save either; the failure is reported
 		// once the save has been attempted.
 		additionalText := BuildTruncationNotes(results, response.ToolCalls)
+		if tc.ExecCfg.RoundLine != nil && len(results) != 0 {
+			results[len(results)-1].RoundLine = tc.ExecCfg.RoundLine(round%maxRounds+1, response, results)
+		}
 		saveErr := persistToolResultsRound(tc.Ctx, tc.ExecCfg.Store, results, additionalText)
 		if claim != nil {
 			claim.Release()

@@ -348,7 +348,11 @@ func (e *Engine) projection(raw []core.TypedMessage, cp contextstate.Checkpoint)
 	if e.omitInitial {
 		initial = ""
 	}
-	return project(raw, cp, initial, e.CanReadHistory)
+	messages := project(raw, cp, initial, e.CanReadHistory)
+	if cp.Continue && cp.Count > 0 && cp.Count <= len(raw) {
+		messages = restoreRoundLine(messages, raw, cp.Count, e.ExtraTokens)
+	}
+	return messages
 }
 
 // noticeOnce gives each kind of notice at most once per turn.

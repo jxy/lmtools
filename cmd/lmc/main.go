@@ -187,9 +187,14 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 
 	retryClient := newRetryClient(ctx, env.cfg)
 
+	bodyBytes := len(rb.Body)
 	execCfg := core.ToolExecutionConfig{
+		RoundLine: func(round int, reply core.Response, results []core.ToolResult) string {
+			return env.roundLine(opts, bodyBytes, round, reply, results)
+		},
 		Store: store,
 		Send: func(ctx context.Context, req *http.Request, body []byte) (*http.Response, error) {
+			bodyBytes = len(body)
 			logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, "tool_result_input")
 			return env.sendTask(ctx, retryClient, req, body, opts.Window)
 		},

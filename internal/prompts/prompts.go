@@ -16,6 +16,7 @@ const ToolPromptOpening = "You are a helpful assistant with access to the univer
 // shared constant so the prompt, schema, and executor cannot drift while
 // this text remains immutable.
 const ToolPromptRules = `Rules for universal_command:
+- A separate [lmc] line after a batch reports host figures. The last [lmc] line of a command result gives its status.
 - command is an argv array executed directly with execvpe-style semantics; no shell is implied.
 - PATH resolves bare executable names. Shell features such as pipes, redirection, globbing, &&, and cd are not interpreted.
 - A shell runs when called explicitly, for example ["sh","-c","grep -c ERROR *.log | sort -t: -k2 -n"].
