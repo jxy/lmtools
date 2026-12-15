@@ -546,21 +546,18 @@ func (l *Logger) LogJSON(dir, operation string, data []byte) error {
 		return nil
 	}
 
-	// Ensure directory exists
-	if err := os.MkdirAll(dir, constants.DirPerm); err != nil {
-		return errors.WrapError("create log directory", err)
+	f, _, err := createArtifact(dir, operation, "json", time.Now())
+	if err != nil {
+		return err
 	}
-
-	// Create filename with timestamp and process ID for uniqueness
-	timestamp := time.Now().Format("20060102T150405.000")
-	filename := fmt.Sprintf("%s_%s_%d.json", timestamp, sanitizeOp(operation), os.Getpid())
-	logPath := filepath.Join(dir, filename)
-
-	// Write data to file with secure permissions (0600)
-	if err := os.WriteFile(logPath, data, constants.FilePerm); err != nil {
-		return fmt.Errorf("failed to write log file: %w", err)
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return fmt.Errorf("failed to write log file: %w", writeErr)
 	}
-
+	if closeErr != nil {
+		return fmt.Errorf("failed to close log file: %w", closeErr)
+	}
 	return nil
 }
 
