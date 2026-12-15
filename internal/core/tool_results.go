@@ -2,6 +2,23 @@ package core
 
 import "fmt"
 
+// RoundInfo is host feedback. Keep the numbers beside the rendered
+// block so a handoff can update the estimate without parsing prose.
+type RoundInfo struct {
+	Number, Limit, Context, Window, Ceiling int
+}
+
+func (r RoundInfo) Block() TextBlock {
+	s := fmt.Sprintf("[lmc] round %d/%d | context ~%d", r.Number, r.Limit, r.Context)
+	if r.Window > 0 {
+		s += fmt.Sprintf("/%d", r.Window)
+	}
+	if r.Ceiling > 0 {
+		s += fmt.Sprintf(" | handoff at %d", r.Ceiling)
+	}
+	return TextBlock{Host: "round", Text: s, Round: &r}
+}
+
 // ToolResultsMessageBlocks builds the canonical block layout of the user
 // message that carries one round of tool results: a tool_result block per
 // result, in order, then a single text block when additionalText (truncation
@@ -18,8 +35,8 @@ func ToolResultsMessageBlocks(results []ToolResult, additionalText string, toolN
 		blocks = append(blocks, TextBlock{Text: additionalText})
 	}
 	if len(results) > 0 {
-		if line := results[len(results)-1].RoundLine; line != "" {
-			blocks = append(blocks, TextBlock{Text: line, Host: "round"})
+		if info := results[len(results)-1].Round; info != nil {
+			blocks = append(blocks, info.Block())
 		}
 	}
 	return blocks

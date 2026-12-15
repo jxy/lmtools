@@ -62,3 +62,28 @@ func TestWindowPersistsAndFiltersOnlyOldThinking(t *testing.T) {
 		t.Fatal("explicit prompt retained old thinking")
 	}
 }
+
+func TestRoundFeedbackAndBranchUsage(t *testing.T) {
+	store := newStore(t)
+	s := commit(t, prepare(t, store, Ref{}, Change{}, Turn{Prompt: "test"}))
+	n := 10
+	if _, err := s.SaveReply(t.Context(), core.Response{Text: "answer", Usage: &core.Usage{InputTokens: &n, OutputTokens: &n}}, "m"); err != nil {
+		t.Fatal(err)
+	}
+	var listing bytes.Buffer
+	if err := store.List(&listing); err != nil || strings.Contains(listing.String(), "Branch usage") {
+		t.Fatal(err, listing.String())
+	}
+	if text := show(t, store, s.Ref(), ShowOptions{}); !strings.Contains(text, "Branch usage") {
+		t.Fatal(text)
+	}
+	r := core.RoundInfo{Number: 2, Limit: 5, Context: 1234}
+	stored, err := storeBlock(r.Block())
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := loadBlock(stored)
+	if err != nil || *block.(core.TextBlock).Round != r || block.(core.TextBlock).Text != "[lmc] round 2/5 | context ~1234" {
+		t.Fatal(block, err)
+	}
+}

@@ -310,7 +310,8 @@ account. Check which networks the worker can reach. Approval rules
 alone do not isolate files or stop direct gateway access. Shell invocations
 need their own matching rules. The first tool request tells the model how
 unlisted calls are handled, the round limit and the command timeout.
-
+After each batch the model sees the round, approximate context size and
+any applicable window and handoff limits.
 
 #### MCP servers
 
@@ -420,7 +421,6 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
 | `-max-tool-rounds N` | Allow `64` rounds by default. At the limit, grant another block in the terminal or [resume saved calls](docs/tool-approval.md#recovering-a-tool-round). |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
-| `-round-info MODE` | After a tool batch, show the model round and estimated context usage (`brief`), include run totals and time (`full`, default), or omit this line (`off`). |
 | `-prompt-cache MODE` | Messages tools, resumes and REPL sessions request caching by default (`auto`). Use `off`, `1h`, `block` for a last-block marker, or `previous` for the automatic marker plus the previous round. Gateway support and billing vary. |
 | `-tool-shown-bytes N` | Show at most N bytes of output (default 40,000), bounded by the capture limit. Long results include both ends and a path to the saved capture. |
 | `-tool-max-output-bytes N` | Capture up to N bytes per command. `0` uses the 1 MiB default. The maximum is 100 MiB. |
@@ -433,7 +433,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 After multiple provider attempts, lmc reports the combined token total on
 stderr. It counts cached input once and marks discarded retries and
 replies without usage as unknown. Partial counts are labeled separately.
-`-show` and `-show-sessions` show saved branch usage. Branches can share
+`-show` includes saved branch usage. Branches can share
 replies and checkpoints, so adding their totals can count the same work twice.
 
 ## notebook

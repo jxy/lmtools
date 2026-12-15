@@ -10,6 +10,7 @@ import (
 // storedBlock is one typed block in a content file. Type names the block,
 // and the other fields hold whichever of its parts the block has.
 type storedBlock struct {
+	Round            *core.RoundInfo `json:"round,omitempty"`
 	Handoff          bool            `json:"handoff,omitempty"`
 	Host             string          `json:"host,omitempty"`
 	Type             string          `json:"type"`
@@ -56,7 +57,7 @@ func clone(raw json.RawMessage) json.RawMessage {
 func storeBlock(block core.Block) (storedBlock, error) {
 	switch b := block.(type) {
 	case core.TextBlock:
-		return storedBlock{Type: "text", Text: b.Text, Host: b.Host}, nil
+		return storedBlock{Type: "text", Text: b.Text, Host: b.Host, Round: b.Round}, nil
 	case core.ReasoningBlock:
 		return storedBlock{
 			Type: "reasoning", Provider: b.Provider, ReasoningType: b.Type, ID: b.ID, Status: b.Status,
@@ -88,7 +89,7 @@ func storeBlock(block core.Block) (storedBlock, error) {
 func loadBlock(b storedBlock) (core.Block, error) {
 	switch b.Type {
 	case "text":
-		return core.TextBlock{Text: b.Text, Host: b.Host}, nil
+		return core.TextBlock{Text: b.Text, Host: b.Host, Round: b.Round}, nil
 	case "reasoning":
 		return core.ReasoningBlock{
 			Provider: b.Provider, Type: b.ReasoningType, ID: b.ID, Status: b.Status, Text: b.Text,

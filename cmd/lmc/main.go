@@ -190,8 +190,8 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 
 	bodyBytes := len(rb.Body)
 	execCfg := core.ToolExecutionConfig{
-		RoundLine: func(round int, reply core.Response, results []core.ToolResult) string {
-			return env.roundLine(opts, bodyBytes, round, reply, results)
+		RoundInfo: func(round int, reply core.Response, results []core.ToolResult) core.RoundInfo {
+			return workingcontext.RoundFeedback(opts, bodyBytes, round, reply, results)
 		},
 		Store: store,
 		Send: func(ctx context.Context, req *http.Request, body []byte) (*http.Response, error) {

@@ -116,15 +116,15 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
-	Handoff       bool     `json:"handoff,omitempty"`
-	RoundLine     string   `json:"round_line,omitempty"`
-	CommandStatus string   `json:"command_status,omitempty"`
-	Capture       *Capture `json:"capture,omitempty"`
-	ID            string   `json:"tool_call_id"`
-	Output        string   `json:"output"`
-	Error         string   `json:"error,omitempty"`
-	Code          string   `json:"code,omitempty"` // Error code for structured error handling
-	Elapsed       int64    `json:"elapsed_ms"`
+	Handoff       bool       `json:"handoff,omitempty"`
+	Round         *RoundInfo `json:"-"`
+	CommandStatus string     `json:"command_status,omitempty"`
+	Capture       *Capture   `json:"capture,omitempty"`
+	ID            string     `json:"tool_call_id"`
+	Output        string     `json:"output"`
+	Error         string     `json:"error,omitempty"`
+	Code          string     `json:"code,omitempty"` // Error code for structured error handling
+	Elapsed       int64      `json:"elapsed_ms"`
 	// NotRun records that no process was created. The executor sets it rather
 	// than making renderers infer lifecycle state from error codes; elapsed time
 	// is meaningless when it is true. Omitempty preserves older session JSON.
@@ -164,7 +164,7 @@ type ToolExecutionConfig struct {
 	// ResumeRef reads the saved position after the latest round. A run
 	// without a persistent session leaves it nil.
 	ResumeRef func() string
-	RoundLine func(int, Response, []ToolResult) string
+	RoundInfo func(int, Response, []ToolResult) RoundInfo
 	Store     SessionStore // Session storage abstraction
 	// Send logs a tool round's request, with body its bytes, and sends it,
 	// as the turn's first request was sent. Without it the request is sent
@@ -326,8 +326,9 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		// an outcome does not stop the save either; the failure is reported
 		// once the save has been attempted.
 		additionalText := BuildTruncationNotes(results, response.ToolCalls)
-		if tc.ExecCfg.RoundLine != nil && len(results) != 0 {
-			results[len(results)-1].RoundLine = tc.ExecCfg.RoundLine(round%maxRounds+1, response, results)
+		if tc.ExecCfg.RoundInfo != nil && len(results) != 0 {
+			info := tc.ExecCfg.RoundInfo(round%maxRounds+1, response, results)
+			results[len(results)-1].Round = &info
 		}
 		saveErr := persistToolResultsRound(tc.Ctx, tc.ExecCfg.Store, results, additionalText)
 		if claim != nil {

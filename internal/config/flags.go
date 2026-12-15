@@ -19,7 +19,6 @@ import (
 
 type Config struct {
 	ContextCount   string
-	RoundInfo      string
 	PromptCache    string
 	ToolShownBytes int
 	Context        contextcfg.Binding
@@ -215,7 +214,6 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.BoolVar(&cfg.ToolNonInteractive, "tool-non-interactive", false, "never prompt; with a whitelist, deny non-matching commands")
 	fs.IntVar(&cfg.MaxToolRounds, "max-tool-rounds", core.DefaultMaxToolRounds, "tool execution rounds per block before interactive confirmation")
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
-	fs.StringVar(&cfg.RoundInfo, "round-info", "", "figures after tool rounds: full, brief or off")
 	fs.StringVar(&cfg.PromptCache, "prompt-cache", "", "Messages prompt caching: auto, off, block, previous, 1h")
 	fs.IntVar(&cfg.ToolShownBytes, "tool-shown-bytes", core.DefaultShownBytes, "maximum output bytes shown per tool result")
 	fs.IntVar(&cfg.ToolMaxOutputBytes, "tool-max-output-bytes", int(core.DefaultMaxOutputSize), "maximum captured output bytes per command")

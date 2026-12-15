@@ -49,7 +49,6 @@ func (s *Store) List(w io.Writer) error {
 func (s *Store) listTree(w io.Writer, number string, tree Tree, parent, indent string) {
 	children := tree.Children[parent]
 	if len(children) == 0 {
-		showBranchUsage(w, tree, parent)
 		return
 	}
 	if len(children) == 1 {

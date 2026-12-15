@@ -211,7 +211,7 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 		t.Fatalf("tool message = %#v", toolMsg)
 	}
 	parts, _ := follower["content"].([]interface{})
-	if follower["role"] != "user" || len(parts) != 2 || !strings.Contains(fmt.Sprint(parts[1]), "[lmc] round 1 of") {
+	if follower["role"] != "user" || len(parts) != 2 || !strings.Contains(fmt.Sprint(parts[1]), "[lmc] round 1/") {
 		t.Fatalf("message after the tool message = %#v, want the image alone", follower)
 	}
 	imagePart := parts[0].(map[string]interface{})

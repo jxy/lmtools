@@ -9,8 +9,9 @@ type Block interface {
 
 // TextBlock represents a text content block
 type TextBlock struct {
-	Host string `json:"host,omitempty"`
-	Text string
+	Round *RoundInfo `json:"-"`
+	Host  string     `json:"host,omitempty"`
+	Text  string
 }
 
 func (TextBlock) isBlock() {}

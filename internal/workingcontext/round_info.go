@@ -3,16 +3,23 @@ package workingcontext
 import (
 	"lmtools/internal/core"
 	"slices"
-	"strconv"
-	"strings"
 )
 
-func RoundSize(r core.Response, results []core.ToolResult) int {
-	return estimate([]core.TypedMessage{{Role: "assistant", Blocks: core.ReplyBlocks(r)}, {Role: "user", Blocks: core.ToolResultsMessageBlocks(results, "", nil)}}, 0)
+func RoundFeedback(opts core.RequestOptions, bodyBytes, round int, reply core.Response, results []core.ToolResult) core.RoundInfo {
+	n := reply.InputTokens
+	if n <= 0 {
+		n = (bodyBytes + 1) / 2
+	}
+	batch := []core.TypedMessage{{Role: "assistant", Blocks: core.ReplyBlocks(reply)}, {Role: "user", Blocks: core.ToolResultsMessageBlocks(results, "", nil)}}
+	info := core.RoundInfo{Number: round, Limit: opts.GetMaxToolRounds(), Context: addEstimatedTokens(n, estimate(batch, 0)), Window: opts.Context.Window}
+	if opts.Context.Compacts() {
+		info.Ceiling = opts.Context.Ceiling()
+	}
+	return info
 }
 
-// A carried batch is rendered again on each subsequent projection. Size
-// the new line through that batch only so later replies never change it.
+// Only estimate through the carried batch. Later turns must leave
+// the prefix intact. Legacy lines have no structured data to refresh.
 func restoreRoundLine(msgs, raw []core.TypedMessage, end, extra int) []core.TypedMessage {
 	batch := len(msgs) - len(raw) + end - 1
 	if batch < 0 || batch >= len(msgs) {
@@ -23,20 +30,12 @@ func restoreRoundLine(msgs, raw []core.TypedMessage, end, extra int) []core.Type
 		if !ok || line.Host != "round" {
 			continue
 		}
-		before, tail, ok := strings.Cut(line.Text, " | context about ")
-		if !ok {
-			continue
+		if line.Round != nil {
+			r := *line.Round
+			r.Context = estimate(msgs[:batch+1], extra)
+			line = r.Block()
 		}
-		_, suffix, ok := strings.Cut(tail, " ")
-		if !ok {
-			continue
-		}
-		m := &msgs[batch]
-		m.Blocks = append(m.Blocks, line)
-		for range 3 {
-			line.Text = before + " | context about " + strconv.Itoa(estimate(msgs[:batch+1], extra)) + " " + suffix
-			m.Blocks[len(m.Blocks)-1] = line
-		}
+		msgs[batch].Blocks = append(msgs[batch].Blocks, line)
 		break
 	}
 	return msgs
