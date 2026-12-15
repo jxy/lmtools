@@ -140,14 +140,8 @@ func runBinding(next, at session.Settings, explicit map[string]bool) (contextcfg
 	if explicit["notebook-view"] && b.Notebook == "" {
 		return b, fmt.Errorf("-notebook-view requires a notebook")
 	}
-	if explicit["notebook-view"] && b.View == "full" && at.View != "full" {
-		return b, fmt.Errorf("the full notebook view is available in lmc-context-bench; choose catalog or tools")
-	}
-	if b.ExperimentalCompaction() {
-		if !explicit["context-policy"] {
-			return b, fmt.Errorf("saved session uses experimental context settings (policy %q, format %q); resume with -context-policy handoff or full, or use lmc-context-bench for the original settings", b.Policy, b.Format)
-		}
-		return b, fmt.Errorf("set -context-policy to full or handoff (experimental policies are available in lmc-context-bench)")
+	if err := validateContextChoices(b.Settings, at.View, explicit); err != nil {
+		return b, err
 	}
 	if explicit["context-early-cuts"] && b.Early && b.Policy != contextcfg.Handoff && b.Policy != contextcfg.Adaptive {
 		return b, fmt.Errorf("-context-early-cuts requires a handoff policy that accepts phase hints")

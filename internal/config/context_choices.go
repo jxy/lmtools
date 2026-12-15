@@ -17,3 +17,18 @@ func registerContextChoices(fs *flag.FlagSet, s *contextcfg.Settings) {
 		return nil
 	})
 }
+
+// Benchmark builds replace this file with the experimental flag choices.
+// Shared schema and session validation still run in both executables.
+func validateContextChoices(b contextcfg.Settings, priorView string, explicit map[string]bool) error {
+	if explicit["notebook-view"] && b.View == "full" && priorView != "full" {
+		return fmt.Errorf("the full notebook view is available in lmc-context-bench; choose catalog or tools")
+	}
+	if b.ExperimentalCompaction() {
+		if !explicit["context-policy"] {
+			return fmt.Errorf("saved session uses experimental context settings (policy %q, format %q); resume with -context-policy handoff or full, or use lmc-context-bench for the original settings", b.Policy, b.Format)
+		}
+		return fmt.Errorf("set -context-policy to full or handoff (experimental policies are available in lmc-context-bench)")
+	}
+	return nil
+}
