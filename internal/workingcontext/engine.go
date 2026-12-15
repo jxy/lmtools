@@ -135,7 +135,7 @@ func (e *Engine) bindHistory(messages []core.TypedMessage, refs []contextstate.R
 		round = e.Binding.Ceiling()
 	}
 	e.History.SetRoundBytes(round)
-	e.History.Bind(messages, refs, archived, t)
+	e.History.bindRound(messages, refs, archived, t, min(8192, max(1, e.Binding.Threshold()/3)))
 }
 
 func (e *Engine) checkpoint(ctx context.Context, raw []core.TypedMessage, refs []contextstate.Ref, keys []string) (contextstate.Checkpoint, error) {
@@ -1096,13 +1096,15 @@ type checkpointCut struct {
 	overflow string
 }
 
-// dueCut selects a completed exchange. A tool result stays in its current
-// window until the estimated ceiling is reached and the request cannot fit.
+// dueCut honors a decision once, only at its completed batch. The
+// ordinary trigger and overflow rules are independent of that decision.
 func (e *Engine) dueCut(ctx context.Context, raw []core.TypedMessage, refs []contextstate.Ref, keys []string, visible []core.TypedMessage, cp contextstate.Checkpoint, est int, preview bool) (checkpointCut, error) {
 	committed := len(refs)
-	requested := e.Binding.PhaseHints() && phaseRequest(raw[cp.Count:committed])
+	if e.Binding.PhaseHints() && phaseRequest(raw[cp.Count:committed]) {
+		return checkpointCut{end: committed, mid: true, requested: true}, nil
+	}
 	atTrigger := est >= e.Binding.CutThreshold()
-	if !atTrigger && !requested {
+	if !atTrigger {
 		return checkpointCut{}, nil
 	}
 	end, mid := cutPoint(raw, cp.Count, committed)
@@ -1128,11 +1130,10 @@ func (e *Engine) dueCut(ctx context.Context, raw []core.TypedMessage, refs []con
 	}
 	progress := estimate(raw[cp.Count:end], 0)
 	minimum := e.Binding.Threshold() / 3
-	requested = requested && progress >= min(8192, minimum)
-	if !requested && (!atTrigger || (cp.Count > 0 && !hard && !cp.Continue && progress < minimum)) {
+	if cp.Count > 0 && !hard && !cp.Continue && progress < minimum {
 		return checkpointCut{}, nil
 	}
-	return checkpointCut{end: end, mid: mid, requested: requested, overflow: overflow}, nil
+	return checkpointCut{end: end, mid: mid, overflow: overflow}, nil
 }
 
 // requestDigest identifies a request for sizing: what Sizing names, the

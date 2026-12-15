@@ -402,7 +402,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-context-format prose` | Select the prose checkpoint format. |
 | `-context-window N` | Cap the context window in tokens. `0` clears the cap. |
 | `-context-trigger N` | Start compaction at this input size, from reported usage or the estimate. `0` restores the default of 70% of the window. |
-| `-context-early-cuts=BOOL` | Allow a handoff at a model's phase boundary. Defaults on with a notebook in handoff mode. |
+| `-context-early-cuts=BOOL` | Allow a model to request a handoff after the current tool batch. Defaults on with a notebook in handoff mode. |
 
 #### Tools, requests, and logging
 

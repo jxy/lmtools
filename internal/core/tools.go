@@ -116,6 +116,7 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
+	Handoff       bool     `json:"handoff,omitempty"`
 	RoundLine     string   `json:"round_line,omitempty"`
 	CommandStatus string   `json:"command_status,omitempty"`
 	Capture       *Capture `json:"capture,omitempty"`

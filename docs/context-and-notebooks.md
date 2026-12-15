@@ -141,7 +141,13 @@ By default a handoff is due at about 70% of the window. The input ceiling
 reserves one eighth for output, reasoning, and estimation error. Set
 `-context-trigger N` below that ceiling to change the trigger. Notebook
 handoff sessions also let the model request an earlier cut at a completed
-phase. `-context-early-cuts=false` uses the size trigger alone.
+phase. A request uses the estimated progress since the previous cut,
+before any parallel calls in this batch. It takes at least a third of
+the trigger or 8,192 tokens, whichever is smaller. The receipt gives the
+decision and both counts. An accepted request starts a handoff after the
+whole batch finishes. The next window includes the task and results.
+A declined request expires with the batch. `-context-early-cuts=false`
+uses the size trigger alone.
 
 A saved reply records the input tokens the provider reported for its
 request. While the next request starts with the same messages, `lmc` sizes

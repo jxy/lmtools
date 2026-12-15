@@ -10,6 +10,7 @@ import (
 // storedBlock is one typed block in a content file. Type names the block,
 // and the other fields hold whichever of its parts the block has.
 type storedBlock struct {
+	Handoff          bool            `json:"handoff,omitempty"`
 	Host             string          `json:"host,omitempty"`
 	Type             string          `json:"type"`
 	Text             string          `json:"text,omitempty"`
@@ -70,7 +71,7 @@ func storeBlock(block core.Block) (storedBlock, error) {
 	case core.ToolResultBlock:
 		stored := storedBlock{
 			Type: "tool_result", ToolUseID: b.ToolUseID, ToolType: b.Type, Namespace: b.Namespace,
-			Name: b.Name, Text: b.Content, IsError: b.IsError,
+			Name: b.Name, Text: b.Content, IsError: b.IsError, Handoff: b.Handoff,
 		}
 		stored.Images = storedImagesFromCore(b.Images)
 		return stored, nil
@@ -102,7 +103,7 @@ func loadBlock(b storedBlock) (core.Block, error) {
 	case "tool_result":
 		result := core.ToolResultBlock{
 			ToolUseID: b.ToolUseID, Type: b.ToolType, Namespace: b.Namespace, Name: b.Name,
-			Content: b.Text, IsError: b.IsError,
+			Content: b.Text, IsError: b.IsError, Handoff: b.Handoff,
 		}
 		result.Images = coreImagesFromStored(b.Images)
 		return result, nil

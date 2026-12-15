@@ -67,7 +67,11 @@ func (t *Tools) Call(ctx context.Context, name string, args json.RawMessage) (*m
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return mcp.TextResult(value, err), nil
+			result := mcp.TextResult(value, err)
+			if decision, ok := value.(phaseDecision); ok {
+				result.Handoff = decision.Accepted
+			}
+			return result, nil
 		}
 	}
 	if IsHistoryTool(name) {

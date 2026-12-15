@@ -30,6 +30,7 @@ func (ToolUseBlock) isBlock() {}
 
 // ToolResultBlock represents a tool execution result block
 type ToolResultBlock struct {
+	Handoff   bool `json:",omitempty"` // local receipt, never a provider field
 	ToolUseID string
 	Type      string
 	Namespace string

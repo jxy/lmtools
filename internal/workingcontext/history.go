@@ -168,6 +168,7 @@ type History struct {
 
 // Each call keeps the branch snapshot it started with while Bind installs the next.
 type historyView struct {
+	minimum  int
 	messages []core.TypedMessage
 	refs     []contextstate.Ref
 	archived int
@@ -260,8 +261,13 @@ func (h *History) SetCompactionAvailable(available bool) {
 // Bind installs the history the tools read, kept in transcript t, for the
 // next round of calls. Each binding starts a new round allowance.
 func (h *History) Bind(messages []core.TypedMessage, refs []contextstate.Ref, archived int, t Transcript) {
+	h.bindRound(messages, refs, archived, t, 0)
+}
+
+func (h *History) bindRound(messages []core.TypedMessage, refs []contextstate.Ref, archived int, t Transcript, minimum int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.minimum = minimum
 	h.messages = messages
 	h.refs = refs
 	h.archived = archived
@@ -277,24 +283,42 @@ func (h *History) SetRoundBytes(n int) {
 	h.roundBytes = max(0, n)
 }
 
-// A tool receipt crosses process boundaries. Only a successful result for
-// the named phase request can cause an early cut on a later user turn.
+type phaseDecision struct {
+	Accepted bool `json:"handoff_after_batch"`
+	Progress int  `json:"estimated_new_tokens"`
+	Minimum  int  `json:"minimum_tokens"`
+}
+
+// Decide from the immutable history before the parallel batch began. A
+// pending call being resumed can already have its assistant message stored.
+func (v historyView) decidePhase() phaseDecision {
+	end := len(v.messages)
+	if end > v.archived && v.messages[end-1].Role == "assistant" && hasCall(v.messages[end-1]) {
+		end--
+	}
+	start := v.archived
+	if start == 0 && start < end && v.messages[start].Role == "system" {
+		start++
+	}
+	progress := estimate(v.messages[start:end], 0)
+	return phaseDecision{Accepted: v.minimum > 0 && progress >= v.minimum, Progress: progress, Minimum: v.minimum}
+}
+
+// Only an accepted receipt from the most recent completed batch counts.
+// Never reconstruct eligibility from later work or a model's text.
 func phaseRequest(messages []core.TypedMessage) bool {
-	const name = "mcp__history__request_compaction"
-	for i := 1; i < len(messages); i++ {
-		if messages[i-1].Role != "assistant" {
+	i := len(messages) - 1
+	if i < 1 || !completedBatch(messages, i) {
+		return false
+	}
+	for _, b := range messages[i].Blocks {
+		r, ok := b.(core.ToolResultBlock)
+		if !ok || r.IsError || !r.Handoff {
 			continue
 		}
-		for _, item := range messages[i-1].Blocks {
-			call, ok := item.(core.ToolUseBlock)
-			if !ok || call.Name != name {
-				continue
-			}
-			for _, item := range messages[i].Blocks {
-				result, ok := item.(core.ToolResultBlock)
-				if ok && result.ToolUseID == call.ID && !result.IsError {
-					return true
-				}
+		for _, block := range messages[i-1].Blocks {
+			if c, ok := block.(core.ToolUseBlock); ok && c.ID == r.ToolUseID && c.Name == "mcp__history__request_compaction" {
+				return true
 			}
 		}
 	}
@@ -307,7 +331,7 @@ var historyDefs = func() []mcp.Tool {
 	return []mcp.Tool{
 		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Narrow by kind or tool. An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": s, "tool": s, "scope": s, "offset": n, "limit": n}, "query"),
 		mcp.ObjectTool("read", "Read original text at a source ref and byte offset, at most 4096 bytes per call. Use the offset from search. A result gives the text's length in bytes and, unless it reaches the end, the next offset.", map[string]any{"ref": s, "offset": n, "limit": n}, "ref"),
-		mcp.ObjectTool("request_compaction", "Request a new context window after a completed phase. The host checks the budget and the tool batch before the cut. Continue normally after the receipt.", map[string]any{}),
+		mcp.ObjectTool("request_compaction", "Request a handoff after this tool batch. The result gives the decision, estimated progress and minimum in tokens.", map[string]any{}),
 	}
 }()
 
@@ -510,7 +534,12 @@ func (h *History) CallTool(ctx context.Context, name string, args json.RawMessag
 		if unavailable {
 			return nil, fmt.Errorf("compaction is unavailable with the current model and window settings")
 		}
-		return "Checkpoint requested at the next eligible boundary. Continue the task.", nil
+		if view.transcript != nil {
+			if err := view.transcript.Current(ctx); err != nil {
+				return nil, err
+			}
+		}
+		return view.decidePhase(), nil
 	}
 	if view.transcript != nil {
 		if err := view.transcript.Current(ctx); err != nil {

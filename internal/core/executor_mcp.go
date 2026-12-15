@@ -117,6 +117,7 @@ func (e *Executor) executeMCPCall(ctx context.Context, exec preparedExecution) T
 	}
 
 	e.fillMCPResult(&result, callResult, exec.call)
+	result.Handoff = callResult.Handoff && result.Error == ""
 	if e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("MCP tool %s completed | Duration: %dms | Output size: %d bytes | Images: %d | Error: %v",
 			label, result.Elapsed, len(result.Output), len(result.Images), result.Error != "")

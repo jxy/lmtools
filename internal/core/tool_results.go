@@ -32,10 +32,10 @@ func ToolResultsMessageBlocks(results []ToolResult, additionalText string, toolN
 // message the provider is sent and the session records.
 func ToolResultBlockFromResult(result ToolResult, name string) ToolResultBlock {
 	block := ToolResultBlock{
-		ToolUseID: result.ID,
-		Name:      name,
-		Content:   result.ShownOutput(),
-		Images:    append([]ImageBlock(nil), result.Images...),
+		ToolUseID: result.ID, Handoff: result.Handoff,
+		Name:    name,
+		Content: result.ShownOutput(),
+		Images:  append([]ImageBlock(nil), result.Images...),
 	}
 	if result.Error != "" {
 		block.IsError = true

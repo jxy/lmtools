@@ -107,11 +107,11 @@ func TestPinPlacementOnProviderWires(t *testing.T) {
 	}
 }
 
-func TestDeferredWriterAndPhaseRequestAtCompletedExchange(t *testing.T) {
+func TestDeferredWriterAtCompletedExchange(t *testing.T) {
 	ctx := context.Background()
 	e := testEngine(contextcfg.Handoff)
 	e.Binding.Early = true
-	e.Binding.Trigger = 3000
+	e.Binding.Trigger = 1200 // A legacy unconfirmed request cannot trigger the cut.
 	raw := []core.TypedMessage{
 		core.NewTextMessage("user", strings.Repeat("a", 3000)),
 		{Role: "assistant", Blocks: []core.Block{core.ToolUseBlock{ID: "hint", Name: "mcp__history__request_compaction"}}},

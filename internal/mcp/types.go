@@ -115,6 +115,8 @@ type ResourceContents struct {
 // this client declares no capability a server could ask through, so seeing
 // one is the server's error, reported to the model as such.
 type CallToolResult struct {
+	// A local history decision. Servers cannot set it on the wire.
+	Handoff           bool            `json:"-"`
 	ResultType        string          `json:"resultType,omitempty"`
 	Content           []Content       `json:"content"`
 	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
