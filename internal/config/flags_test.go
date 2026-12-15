@@ -160,7 +160,7 @@ func TestParseFlagsCustom(t *testing.T) {
 	}
 	sys := "sys"
 	want := Config{
-		Model:        "modelA",
+		Model: "modelA", ContextCount: "generate",
 		StreamChat:   true,
 		ShowThinking: true,
 		Options: providerconfig.Options{

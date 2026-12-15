@@ -149,6 +149,14 @@ whole batch finishes. The next window includes the task and results.
 A declined request expires with the batch. `-context-early-cuts=false`
 uses the size trigger alone.
 
+Use `-context-count provider` to try `/messages/count_tokens` for
+large Messages inputs. This applies to whole exchanges and to pieces
+of a single long exchange. If the endpoint is absent or the proxy
+labels a count as estimated, lmc uses sizing generations for the rest of
+that turn. Other protocols and the default `generate` mode use sizing
+generations. Count requests appear in sizing attempts. The count of a
+future prompt adds no generated tokens or spend.
+
 A saved reply records the input tokens the provider reported for its
 request. While the next request starts with the same messages, `lmc` sizes
 it as that count plus an estimate of the messages added since, and the

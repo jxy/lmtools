@@ -400,6 +400,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-notebook-view VIEW` | Offer a `catalog` at each window boundary (default) or use `tools` alone. |
 | `-context-policy POLICY` | Replay the `full` branch or use a prose `handoff` when a window fills. |
 | `-context-format prose` | Select the prose checkpoint format. |
+| `-context-count MODE` | Size large inputs by generation (default) or try the Messages count endpoint first (`provider`). |
 | `-context-window N` | Cap the context window in tokens. `0` clears the cap. |
 | `-context-trigger N` | Start compaction at this input size, from reported usage or the estimate. `0` restores the default of 70% of the window. |
 | `-context-early-cuts=BOOL` | Allow a model to request a handoff after the current tool batch. Defaults on with a notebook in handoff mode. |

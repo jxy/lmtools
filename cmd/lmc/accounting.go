@@ -37,7 +37,12 @@ func (env *turnEnv) observe(ctx context.Context, purpose string, pending *core.M
 			}
 			u := core.UsageFromPayload(data)
 			var one core.TokenTotals
-			one.Record(u, rec.UsageState == "partial", time.Duration(rec.DurationNS))
+			if rec.Wire == "count_tokens" {
+				// This measures the size of a future input. It is not a generation.
+				one.Attempts, one.Elapsed = 1, time.Duration(rec.DurationNS)
+			} else {
+				one.Record(u, rec.UsageState == "partial", time.Duration(rec.DurationNS))
+			}
 			book.mu.Lock()
 			defer book.mu.Unlock()
 			switch purpose {

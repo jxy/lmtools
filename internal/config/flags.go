@@ -18,6 +18,7 @@ import (
 )
 
 type Config struct {
+	ContextCount   string
 	RoundInfo      string
 	PromptCache    string
 	ToolShownBytes int
@@ -114,6 +115,9 @@ func ParseFlags(args []string) (Config, error) {
 		return cfg, nil
 	}
 
+	if cfg.ContextCount != "generate" && cfg.ContextCount != "provider" {
+		return cfg, fmt.Errorf("invalid -context-count %q: use generate or provider", cfg.ContextCount)
+	}
 	explicit := applyExplicitFlags(fs, &cfg)
 	if err := validateSystemFlags(fs, cfg); err != nil {
 		return cfg, err

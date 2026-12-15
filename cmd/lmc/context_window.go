@@ -72,6 +72,10 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		ExtraTokens:   (len(schemas)+len(opts.JSONSchema))/2 + 128, SchemaTokens: len(opts.JSONSchema) / 2, Notice: env.notifier.Infof,
 		Sizing: sizingIdentity(opts, schemas),
 	}
+	nativeCount := env.cfg.ContextCount == "provider"
+	if nativeCount {
+		e.Sizing += "/provider"
+	}
 	var pending core.Maintenance
 	e.TakeMaintenance = func() *core.Maintenance {
 		if pending == (core.Maintenance{}) {
@@ -86,11 +90,22 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		if err != nil {
 			return core.Response{}, err
 		}
-		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
 		purpose := "writer"
 		if strings.HasPrefix(op, "context_measure") {
 			purpose = "sizing"
+			if nativeCount && strings.HasSuffix(req.URL.Path, "/messages") {
+				n, ok, countErr := env.providerCount(ctx, cfg, req, body, op, &pending)
+				if countErr != nil {
+					return core.Response{}, countErr
+				}
+				if ok {
+					return core.Response{Usage: &core.Usage{InputTokens: &n}}, nil
+				}
+				nativeCount = false
+				env.notifier.Infof("Native token counting unavailable or estimated. Using sizing generations for this turn.")
+			}
 		}
+		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
 		resp, err := sendWithRetry(env.observe(ctx, purpose, &pending), newRetryClient(ctx, env.cfg), req)
 		if err != nil {
 			return core.Response{}, err
