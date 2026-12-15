@@ -26,7 +26,7 @@ func TestBindingRetryIsScopedAndKeepsInput(t *testing.T) {
 	body := `{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"abc"},{"type":"tool_use","input":{"x":9007199254740993}}]}]}`
 	req, _ := http.NewRequest("POST", s.URL+"/v1/messages", strings.NewReader(body))
 	w := &core.PromptWindow{Head: "2"}
-	resp, err := te.env.sendTask(t.Context(), newRetryClient(t.Context(), te.env.cfg), req, []byte(body), w, "claude-test")
+	resp, err := te.env.sendTask(t.Context(), newRetryClient(t.Context(), te.env.cfg), req, []byte(body), w)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,9 +32,6 @@ func (env *turnEnv) roundLine(opts core.RequestOptions, bodyBytes, round int, re
 			extra += fmt.Sprintf(" | elapsed %s", time.Since(book.started).Round(time.Second))
 		}
 	}
-	if env.cfg.Budget != nil {
-		extra += " | " + env.cfg.Budget.Remaining()
-	}
 	window := ""
 	if opts.Context.Window > 0 {
 		window = fmt.Sprintf(" of %d", opts.Context.Window)

@@ -13,7 +13,6 @@ import (
 	"lmtools/internal/core"
 	"lmtools/internal/mcp"
 	"lmtools/internal/notebook"
-	"lmtools/internal/spending"
 	"math"
 	"slices"
 	"strings"
@@ -1017,7 +1016,7 @@ func (e *Engine) writeCheckpoint(ctx context.Context, raw []core.TypedMessage, r
 		if ctx.Err() != nil {
 			return previous, ctx.Err()
 		}
-		if manual || preview || credentialRefusal(err) || errors.Is(err, context.Canceled) || errors.Is(err, spending.ErrStopped) {
+		if manual || preview || credentialRefusal(err) || errors.Is(err, context.Canceled) {
 			return previous, err
 		}
 		replayErr := replay()

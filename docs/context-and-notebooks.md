@@ -154,8 +154,8 @@ large Messages inputs. This applies to whole exchanges and to pieces
 of a single long exchange. If the endpoint is absent or the proxy
 labels a count as estimated, lmc uses sizing generations for the rest of
 that turn. Other protocols and the default `generate` mode use sizing
-generations. Count requests appear in sizing attempts. The count of a
-future prompt adds no generated tokens or spend.
+generations. A count request adds one sizing attempt. Its estimate
+does not count toward the run's input or output tokens.
 
 A saved reply records the input tokens the provider reported for its
 request. While the next request starts with the same messages, `lmc` sizes

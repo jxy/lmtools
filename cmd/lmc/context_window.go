@@ -86,9 +86,6 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		return &result
 	}
 	send := func(ctx context.Context, cfg core.RequestOptions, messages []core.TypedMessage, tools []core.ToolDefinition, op string) (core.Response, error) {
-		if err := env.cfg.Budget.Check(core.EffectiveChatModel(cfg)); err != nil {
-			return core.Response{}, err
-		}
 		req, body, err := core.BuildChatRequest(cfg, messages, core.ChatBuildOptions{ToolDefs: tools})
 		if err != nil {
 			return core.Response{}, err
@@ -109,7 +106,7 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 			}
 		}
 		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
-		resp, err := sendWithRetry(env.observe(ctx, purpose, core.EffectiveChatModel(cfg), &pending), newRetryClient(ctx, env.cfg), req)
+		resp, err := sendWithRetry(env.observe(ctx, purpose, &pending), newRetryClient(ctx, env.cfg), req)
 		if err != nil {
 			return core.Response{}, err
 		}

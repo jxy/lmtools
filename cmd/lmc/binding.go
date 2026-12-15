@@ -14,9 +14,9 @@ import (
 // Recover once from the provider's explicit binding refusal. The rejected
 // request produced no tool results. Retry the same request without old
 // thinking, and remember that omission on the branch that receives the reply.
-func (env *turnEnv) sendTask(ctx context.Context, client *retry.Client, req *http.Request, body []byte, w *core.PromptWindow, model string) (*http.Response, error) {
+func (env *turnEnv) sendTask(ctx context.Context, client *retry.Client, req *http.Request, body []byte, w *core.PromptWindow) (*http.Response, error) {
 	send := func(r *http.Request) (*http.Response, error) {
-		return sendWithRetry(env.observe(ctx, "task", model, nil), client, r)
+		return sendWithRetry(env.observe(ctx, "task", nil), client, r)
 	}
 	resp, err := send(req)
 	if err != nil || w == nil || w.Recovered || resp.StatusCode != 400 || !strings.HasSuffix(req.URL.Path, "/messages") {
@@ -40,9 +40,6 @@ func (env *turnEnv) sendTask(ctx context.Context, client *retry.Client, req *htt
 	next.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(retryBody)), nil }
 	next.Body, _ = next.GetBody()
 	next.ContentLength = int64(len(retryBody))
-	if err := env.cfg.Budget.Check(model); err != nil {
-		return nil, err
-	}
 	w.Recovered = true
 	w.Current.OmitThrough = w.Head
 	w.Changed = true
