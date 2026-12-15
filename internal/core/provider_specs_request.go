@@ -64,11 +64,8 @@ func googleRequestMap(payload PreparedRequestPayload) map[string]interface{} {
 }
 
 func applyOutputOptionsFromConfig(payload *PreparedRequestPayload, cfg RequestOptions) {
-	if !cfg.ArgoLegacy && (cfg.ToolEnabled || cfg.Continuing) && cfg.PromptCache != "off" {
+	if !cfg.ArgoLegacy && (cfg.ToolEnabled || cfg.Continuing) {
 		payload.PromptCache = cfg.PromptCache
-		if payload.PromptCache == "" {
-			payload.PromptCache = "auto"
-		}
 	}
 	payload.Effort = strings.ToLower(strings.TrimSpace(cfg.Effort))
 	payload.ReasoningMode = strings.ToLower(strings.TrimSpace(cfg.ReasoningMode))

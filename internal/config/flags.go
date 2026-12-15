@@ -18,10 +18,8 @@ import (
 )
 
 type Config struct {
-	ContextCount   string
-	PromptCache    string
-	ToolShownBytes int
-	Context        contextcfg.Binding
+	contextChoices
+	Context contextcfg.Binding
 	// Tool execution settings
 	MaxToolRounds    int    `json:"max_tool_rounds,omitempty"`
 	MaxToolParallel  int    `json:"max_tool_parallel,omitempty"`
@@ -114,9 +112,6 @@ func ParseFlags(args []string) (Config, error) {
 		return cfg, nil
 	}
 
-	if cfg.ContextCount != "generate" && cfg.ContextCount != "provider" {
-		return cfg, fmt.Errorf("invalid -context-count %q: use generate or provider", cfg.ContextCount)
-	}
 	explicit := applyExplicitFlags(fs, &cfg)
 	if err := validateSystemFlags(fs, cfg); err != nil {
 		return cfg, err
@@ -214,8 +209,6 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.BoolVar(&cfg.ToolNonInteractive, "tool-non-interactive", false, "never prompt; with a whitelist, deny non-matching commands")
 	fs.IntVar(&cfg.MaxToolRounds, "max-tool-rounds", core.DefaultMaxToolRounds, "tool execution rounds per block before interactive confirmation")
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
-	fs.StringVar(&cfg.PromptCache, "prompt-cache", "", "Messages prompt caching: auto, off, block, previous, 1h")
-	fs.IntVar(&cfg.ToolShownBytes, "tool-shown-bytes", core.DefaultShownBytes, "maximum output bytes shown per tool result")
 	fs.IntVar(&cfg.ToolMaxOutputBytes, "tool-max-output-bytes", int(core.DefaultMaxOutputSize), "maximum captured output bytes per command")
 	fs.Var(mcpConfigFlag{paths: &cfg.MCPConfigPaths}, "mcp-config", "path to an mcpServers JSON file whose servers' tools are advertised beside the built-in ones; implies -tool; repeatable")
 	fs.Var(selectorFlag{flag: "-tool-include", names: &cfg.ToolInclude}, "tool-include", "advertise only these tools: universal_command, view_image, an MCP server, or server/tool; comma separated, repeatable")
@@ -338,9 +331,9 @@ func (c Config) RequestOptions() core.RequestOptions {
 		ToolNonInteractive:    c.ToolNonInteractive,
 		MaxToolRounds:         c.MaxToolRounds,
 		MaxToolParallel:       c.MaxToolParallel,
-		ToolMaxOutputBytes:    c.ToolMaxOutputBytes, ToolShownBytes: c.ToolShownBytes,
-		Images:        append([]core.ImageBlock(nil), c.Images...),
-		ExcludedTools: append([]string(nil), c.ExcludedTools...),
+		ToolMaxOutputBytes:    c.ToolMaxOutputBytes,
+		Images:                append([]core.ImageBlock(nil), c.Images...),
+		ExcludedTools:         append([]string(nil), c.ExcludedTools...),
 	}
 	return UseSystemPrompt(opts, c.Settings)
 }

@@ -26,7 +26,6 @@ const (
 type RequestOptions struct {
 	PromptCache           string
 	Continuing            bool
-	ToolShownBytes        int
 	Captures              *TempCaptures
 	Window                *PromptWindow
 	RunFacts              string

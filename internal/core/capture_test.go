@@ -12,7 +12,7 @@ func TestBoundedViewUsesRealTail(t *testing.T) {
 	for _, cap := range []int64{2000, 1 << 20} {
 		tmp := &TempCaptures{}
 		defer tmp.Close()
-		e := Executor{shown: 40000, maxOutputSize: cap, captures: tmp}
+		e := Executor{maxOutputSize: cap, captures: tmp}
 		input := []byte("header\n" + strings.Repeat("中", 1000000) + "\nFINAL-SUMMARY-LINE")
 		for _, step := range []int{8191, len(input)} {
 			w := e.capture(ToolCall{})

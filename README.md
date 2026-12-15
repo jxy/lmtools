@@ -401,7 +401,6 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-notebook-view VIEW` | Offer a `catalog` at each window boundary (default) or use `tools` alone. |
 | `-context-policy POLICY` | Replay the `full` branch or use a prose `handoff` when a window fills. |
 | `-context-format prose` | Select the prose checkpoint format. |
-| `-context-count MODE` | Size large inputs by generation (default) or try the Messages count endpoint first (`provider`). |
 | `-context-window N` | Cap the context window in tokens. `0` clears the cap. |
 | `-context-trigger N` | Start compaction at this input size, from reported usage or the estimate. `0` restores the default of 70% of the window. |
 | `-context-early-cuts=BOOL` | Allow a model to request a handoff after the current tool batch. Defaults on with a notebook in handoff mode. |
@@ -421,9 +420,8 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
 | `-max-tool-rounds N` | Allow `64` rounds by default. At the limit, grant another block in the terminal or [resume saved calls](docs/tool-approval.md#recovering-a-tool-round). |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
-| `-prompt-cache MODE` | Messages tools, resumes and REPL sessions request caching by default (`auto`). Use `off`, `1h`, `block` for a last-block marker, or `previous` for the automatic marker plus the previous round. Gateway support and billing vary. |
-| `-tool-shown-bytes N` | Show at most N bytes of output (default 40,000), bounded by the capture limit. Long results include both ends and a path to the saved capture. |
-| `-tool-max-output-bytes N` | Capture up to N bytes per command. `0` uses the 1 MiB default. The maximum is 100 MiB. |
+| `-prompt-cache MODE` | Use `auto` to request caching on Messages tool runs, resumes and REPL sessions. Defaults to `off`. |
+| `-tool-max-output-bytes N` | Capture up to N bytes per command (1 MiB default, 100 MiB maximum). Long results show both ends within 40,000 bytes or the capture limit, whichever is smaller. |
 | `-timeout DURATION` | Set the HTTP request timeout (default `10m`). |
 | `-retries N` | Retry HTTP 408, 425, 429, or 5xx and transient connection or early stream failures (default `10` retries). |
 | `-log-dir DIR` | Set the log directory. |

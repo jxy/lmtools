@@ -190,7 +190,6 @@ type ExecLogger interface {
 
 // Executor handles the execution of tool commands
 type Executor struct {
-	shown          int
 	captures       *TempCaptures
 	defaultTimeout time.Duration
 	whitelistPath  string // Path to whitelist file for error messages
@@ -302,7 +301,7 @@ func (exec preparedExecution) noun() string {
 // NewExecutor creates a new tool executor.
 func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Executor, error) {
 	e := &Executor{
-		shown: cfg.ToolShownBytes, captures: cfg.Captures,
+		captures:       cfg.Captures,
 		defaultTimeout: cfg.GetToolTimeout(),
 		maxOutputSize:  int64(cfg.GetToolMaxOutputBytes()),
 		maxParallel:    cfg.GetMaxToolParallel(),

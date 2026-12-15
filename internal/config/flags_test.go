@@ -160,7 +160,7 @@ func TestParseFlagsCustom(t *testing.T) {
 	}
 	sys := "sys"
 	want := Config{
-		Model: "modelA", ContextCount: "generate",
+		Model:        "modelA",
 		StreamChat:   true,
 		ShowThinking: true,
 		Options: providerconfig.Options{
@@ -177,9 +177,8 @@ func TestParseFlagsCustom(t *testing.T) {
 		ToolTimeout:        60 * time.Second, // Default value
 		MaxToolRounds:      64,               // Default value
 		MaxToolParallel:    8,                // Default value
-		ToolShownBytes:     40000,
-		ToolMaxOutputBytes: 1048576, // Default value (1MB)
-		LogLevel:           "INFO",  // Default value
+		ToolMaxOutputBytes: 1048576,          // Default value (1MB)
+		LogLevel:           "INFO",           // Default value
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ParseFlags = %+v; want %+v", cfg, want)
@@ -561,5 +560,19 @@ func TestParseFlagsRejectsLeftoverArguments(t *testing.T) {
 				t.Fatalf("ParseFlags(%q) error = %v, want one containing %q", tt.args, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestStandardToolControls(t *testing.T) {
+	for _, mode := range []string{"off", "auto"} {
+		cfg, err := ParseFlags([]string{"-argo-user", "test", "-prompt-cache", mode})
+		if err != nil || cfg.RequestOptions().PromptCache != mode {
+			t.Fatal(mode, err)
+		}
+	}
+	for _, mode := range []string{"previous", "block", "1h"} {
+		if _, err := ParseFlags([]string{"-argo-user", "test", "-prompt-cache", mode}); err == nil {
+			t.Fatalf("unexpected cache mode %s", mode)
+		}
 	}
 }

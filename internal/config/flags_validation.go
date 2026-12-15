@@ -191,18 +191,10 @@ func validateProviderCredentials(cfg Config) error {
 }
 
 func validateToolFlags(cfg Config) error {
-	switch cfg.PromptCache {
-	case "", "auto", "off", "block", "previous", "1h":
-	default:
-		return fmt.Errorf("invalid -prompt-cache %q: use auto, off, block, previous or 1h", cfg.PromptCache)
-	}
 	if cfg.EnableTool && cfg.ToolNonInteractive && !cfg.ToolAutoApprove && cfg.ToolWhitelist == "" {
 		return fmt.Errorf("tool-non-interactive requires either -tool-auto-approve or a -tool-whitelist file")
 	}
 
-	if cfg.ToolShownBytes < 0 || cfg.ToolShownBytes > core.MaxToolOutputBytes {
-		return fmt.Errorf("-tool-shown-bytes must be between 0 and %d", core.MaxToolOutputBytes)
-	}
 	return validateToolMaxOutputBytes(cfg.ToolMaxOutputBytes)
 }
 

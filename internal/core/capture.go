@@ -78,11 +78,7 @@ type outputCapture struct {
 }
 
 func (e *Executor) capture(call ToolCall) *outputCapture {
-	n := e.shown
-	if n <= 0 {
-		n = DefaultShownBytes
-	}
-	w := &outputCapture{shown: min(n, int(e.maxOutputSize)), cap: int(e.maxOutputSize)}
+	w := &outputCapture{shown: min(DefaultShownBytes, int(e.maxOutputSize)), cap: int(e.maxOutputSize)}
 	if owner, ok := e.recorder.(interface {
 		CaptureDir(ToolCall) (string, error)
 	}); ok {

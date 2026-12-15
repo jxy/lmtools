@@ -92,8 +92,8 @@ output to `/dev/null`. A call can send stdout and stderr to the same file.
 
 Streams without a redirection go into the tool result. The capture limit is
 `-tool-max-output-bytes` per command, with a 1 MiB default and a 100 MiB
-ceiling. Long command and MCP text results show both ends within
-`-tool-shown-bytes` (40,000 by default, bounded by the capture limit).
+ceiling. A long command or MCP text result shows both ends within
+40,000 bytes or the capture limit, whichever is smaller.
 The marker reports omitted bytes and the file containing the captured
 prefix. The last lines come from the end even when they lie beyond that
 file. Files stay in the invocation journal, or in a temporary directory

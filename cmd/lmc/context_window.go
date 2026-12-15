@@ -11,6 +11,7 @@ import (
 	"lmtools/internal/logger"
 	"lmtools/internal/session"
 	"lmtools/internal/workingcontext"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -50,6 +51,33 @@ func turnContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.E
 	return newContextWindow(env, opts)
 }
 
+type contextSender func(context.Context, core.RequestOptions, []core.TypedMessage, []core.ToolDefinition, string) (core.Response, error)
+
+func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions, req *http.Request, body []byte, op string, pending *core.Maintenance) (reply core.Response, sendErr error) {
+	sizing := strings.HasPrefix(op, "context_measure")
+	usage, all := &pending.Writer, &env.usage.maintenance.Writer
+	if sizing {
+		usage, all = &pending.Sizing, &env.usage.maintenance.Sizing
+	}
+	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
+	before := env.usage.sent
+	defer func() {
+		n := env.usage.sent - before
+		if n == 0 {
+			return
+		}
+		counts := core.TokenTotals{Attempts: n - 1, Unknown: n - 1}
+		counts.Record(reply.Usage, sendErr != nil || reply.IncompleteReason != "")
+		usage.Add(counts)
+		all.Add(counts)
+	}()
+	resp, err := sendWithRetry(env.usage.observe(ctx), newRetryClient(ctx, env.cfg), req)
+	if err != nil {
+		return core.Response{}, err
+	}
+	return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, sizing}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
+}
+
 func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.Engine {
 	history := &workingcontext.History{}
 	canRead := false
@@ -72,10 +100,6 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		ExtraTokens:   (len(schemas)+len(opts.JSONSchema))/2 + 128, SchemaTokens: len(opts.JSONSchema) / 2, Notice: env.notifier.Infof,
 		Sizing: sizingIdentity(opts, schemas),
 	}
-	nativeCount := env.cfg.ContextCount == "provider"
-	if nativeCount {
-		e.Sizing += "/provider"
-	}
 	var pending core.Maintenance
 	e.TakeMaintenance = func() *core.Maintenance {
 		if pending == (core.Maintenance{}) {
@@ -85,45 +109,7 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		pending = core.Maintenance{}
 		return &result
 	}
-	send := func(ctx context.Context, cfg core.RequestOptions, messages []core.TypedMessage, tools []core.ToolDefinition, op string) (reply core.Response, sendErr error) {
-		req, body, err := core.BuildChatRequest(cfg, messages, core.ChatBuildOptions{ToolDefs: tools})
-		if err != nil {
-			return core.Response{}, err
-		}
-		sizing := strings.HasPrefix(op, "context_measure")
-		usage, all := &pending.Writer, &env.usage.maintenance.Writer
-		if sizing {
-			usage, all = &pending.Sizing, &env.usage.maintenance.Sizing
-			if nativeCount && strings.HasSuffix(req.URL.Path, "/messages") {
-				n, ok, countErr := env.providerCount(ctx, cfg, req, body, op, &pending)
-				if countErr != nil {
-					return core.Response{}, countErr
-				}
-				if ok {
-					return core.Response{Usage: &core.Usage{InputTokens: &n}}, nil
-				}
-				nativeCount = false
-				env.notifier.Infof("Native token counting unavailable or estimated. Using sizing generations for this turn.")
-			}
-		}
-		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
-		before := env.usage.sent
-		defer func() {
-			n := env.usage.sent - before
-			if n == 0 {
-				return
-			}
-			counts := core.TokenTotals{Attempts: n - 1, Unknown: n - 1}
-			counts.Record(reply.Usage, sendErr != nil || reply.IncompleteReason != "")
-			usage.Add(counts)
-			all.Add(counts)
-		}()
-		resp, err := sendWithRetry(env.usage.observe(ctx), newRetryClient(ctx, env.cfg), req)
-		if err != nil {
-			return core.Response{}, err
-		}
-		return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, sizing}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
-	}
+	send := env.contextSender(e, &pending)
 	ask := func(ctx context.Context, instructions, source string, measure bool) (core.Response, error) {
 		writer := opts
 		writer.Window = nil

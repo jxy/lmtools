@@ -6,7 +6,19 @@ import (
 	"lmtools/internal/contextcfg"
 )
 
-func registerContextChoices(fs *flag.FlagSet, s *contextcfg.Settings) {
+type contextChoices struct{ PromptCache string }
+
+func registerContextChoices(fs *flag.FlagSet, c *Config) {
+	s := &c.Context.Settings
+	fs.Func("prompt-cache", "Messages prompt caching (auto, off, default off)", func(mode string) error {
+		switch mode {
+		case "auto", "off":
+			c.PromptCache = mode
+			return nil
+		}
+		return fmt.Errorf("invalid -prompt-cache %q: use auto, off", mode)
+	})
+
 	fs.StringVar(&s.Policy, "context-policy", "", "session context: full or handoff")
 	fs.StringVar(&s.View, "notebook-view", "", "notebook view at a window boundary: catalog (default) or tools alone")
 	fs.Func("context-format", "compatibility spelling for the prose checkpoint writer", func(value string) error {
