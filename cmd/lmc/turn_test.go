@@ -14,6 +14,7 @@ import (
 	"lmtools/internal/mockserver"
 	"lmtools/internal/session"
 	"lmtools/internal/ui"
+	"lmtools/internal/workingcontext"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -167,6 +168,43 @@ func TestRunTurnCommitsAndSavesTheAnswer(t *testing.T) {
 	lines := lmcTypedTextLines(historyOf(t, outcome.Session))
 	if len(lines) < 2 || lines[len(lines)-2] != "user:ping the mock" || lines[len(lines)-1] != "assistant:pong from the mock" {
 		t.Fatalf("session lines = %q, want the user turn followed by the answer", lines)
+	}
+}
+
+type countedToolList struct {
+	core.MCPTools
+	reads int
+}
+
+func (m *countedToolList) Tools() []mcp.QualifiedTool {
+	m.reads++
+	return nil
+}
+
+func TestTurnDefersContextUntilNeeded(t *testing.T) {
+	server := mockserver.NewMockServer(mockserver.WithDefaultResponse("acknowledged"))
+	defer server.Close()
+	te := newTurnTestEnv(t, server, "-tool", "-context-policy", "full", "-context-window", "32768")
+	counter := &countedToolList{}
+	te.opts.MCP = counter
+	ctx := t.Context()
+	if _, err := runTurn(ctx, te.env, te.opts, turnInput{}); err == nil || counter.reads != 0 {
+		t.Fatalf("empty turn read tools %d times, err = %v", counter.reads, err)
+	}
+	te.opts.MCP = nil
+	out, err := runTurn(ctx, te.env, te.opts, turnInput{text: "record apricot"})
+	if err != nil || out.Session == nil || te.env.window != nil {
+		t.Fatalf("completed turn retained its window or failed: %v", err)
+	}
+	// A pending history call runs before the new turn has a window.
+	host := workingcontext.NewTools(nil, &mcp.ServerConfig{Name: "history", Type: "local"}, te.opts.Context.Settings, 0, te.env.notifier.Warnf)
+	te.opts.MCP = host
+	if err := bindPendingHistory(ctx, te.env, te.opts, out.Session, []core.ToolCall{{Name: "mcp__history__search"}}); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := host.History.CallTool(ctx, "search", json.RawMessage(`{"query":"apricot","scope":"all"}`))
+	if err != nil || !strings.Contains(fmt.Sprint(hits), "apricot") {
+		t.Fatalf("pending search returned %v, err = %v", hits, err)
 	}
 }
 

@@ -79,19 +79,19 @@ func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions
 }
 
 func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.Engine {
+	definitions := toolDefinitionsForOptions(opts)
 	history := &workingcontext.History{}
 	canRead := false
 	if host, ok := opts.MCP.(*workingcontext.Tools); ok {
 		history = &host.History
 		history.SetCompactionAvailable(opts.Context.Compacts() && opts.Context.Window > 0)
-		for _, tool := range host.Tools() {
-			if tool.Server == "history" && tool.Tool.Name == "read" {
-				canRead = opts.ToolEnabled
+		for _, tool := range definitions {
+			if tool.MCPServer == "history" && tool.MCPTool == "read" {
+				canRead = true
 				break
 			}
 		}
 	}
-	definitions := toolDefinitionsForOptions(opts)
 	schemas, _ := json.Marshal(definitions)
 	e := &workingcontext.Engine{
 		WindowPrefix: opts.Window,

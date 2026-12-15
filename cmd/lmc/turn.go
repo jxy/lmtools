@@ -147,7 +147,6 @@ func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in tur
 	if env.store != nil && !opts.Embed {
 		opts.Window = &core.PromptWindow{}
 	}
-	env.window = turnContextWindow(env, opts)
 	if err := core.ValidateDeveloperTurn(opts, in.text); err != nil {
 		return out, err
 	}
@@ -202,7 +201,6 @@ func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in tur
 		return out, err
 	}
 	opts = config.UseSystemPrompt(opts, plan.Settings)
-	env.window = turnContextWindow(env, opts)
 	executed, err := sendTurn(ctx, env, opts, in.text, plan)
 	if executed.Session != nil {
 		out.Session = executed.Session
@@ -216,6 +214,10 @@ func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in tur
 // sendTurn prints the curl command of a prepared request with -print-curl,
 // and sends it otherwise.
 func sendTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, input string, plan *session.Plan) (turnOutcome, error) {
+	// The effective prompt and session settings are known now. Each tool
+	// round shares this window until the turn finishes.
+	env.window = turnContextWindow(env, opts)
+	defer func() { env.window = nil }()
 	if env.cfg.PrintCurl {
 		rb, err := buildTurnRequest(ctx, env, opts, plan, input)
 		if err != nil {
@@ -230,16 +232,17 @@ func sendTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, input
 // bindPendingHistory gives the history tools the history of the session a
 // pending history call was made in, before the call runs.
 func bindPendingHistory(ctx context.Context, env *turnEnv, opts core.RequestOptions, resumed *session.Session, calls []core.ToolCall) error {
-	if env.window == nil {
-		return nil
-	}
 	for _, call := range calls {
 		if (call.MCPServer == "" || call.MCPServer == "history") && workingcontext.IsHistoryTool(call.Name) {
+			window := turnContextWindow(env, opts)
+			if window == nil {
+				return nil
+			}
 			view, err := resumed.View(opts)
 			if err != nil {
 				return err
 			}
-			return env.window.BindExisting(ctx, view.Messages, view.Refs, view.Transcript)
+			return window.BindExisting(ctx, view.Messages, view.Refs, view.Transcript)
 		}
 	}
 	return nil

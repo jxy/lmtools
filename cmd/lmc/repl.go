@@ -765,7 +765,6 @@ func (l *replLoop) prepareStart() error {
 		return err
 	}
 	l.showSession(sess)
-	l.env.window = turnContextWindow(l.env, l.base)
 	resolution, err := sess.ResolvePending(ctx, l.base, logger.From(ctx), l.env.notifier, l.env.toolUI, l.env.approver, func(calls []core.ToolCall) error {
 		return bindPendingHistory(ctx, l.env, l.base, sess, calls)
 	})
