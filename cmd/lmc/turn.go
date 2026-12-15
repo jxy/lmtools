@@ -143,7 +143,13 @@ var afterTurnCommitForTest func(*session.Session)
 // equivalent curl command or send it and handle the response. opts is the
 // turn's own copy of the options; nothing here mutates the caller's.
 func runTurn(ctx context.Context, env *turnEnv, opts core.RequestOptions, in turnInput) (out turnOutcome, err error) {
+	if err := env.cfg.Budget.Check(core.EffectiveChatModel(opts)); err != nil {
+		return out, err
+	}
 	opts.RunFacts = core.RunFacts(opts, env.approver != nil)
+	if opts.RunFacts != "" && env.cfg.Budget != nil && env.cfg.RoundInfo != "off" {
+		opts.RunFacts += " | " + env.cfg.Budget.Remaining()
+	}
 	if env.store != nil && !opts.Embed {
 		opts.Window = &core.PromptWindow{}
 	}

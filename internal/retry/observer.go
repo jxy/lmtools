@@ -10,7 +10,23 @@ import (
 // reads it, including the retry loop's discard path.
 type AttemptObserver func(*http.Request, string) func(*http.Response, error)
 
-type observerKey struct{}
+type (
+	observerKey struct{}
+	guardKey    struct{}
+)
+
+// WithSendGuard checks a run limit before retries and redirects as well
+// as initial sends. A refused exchange is not reported as an attempt.
+func WithSendGuard(ctx context.Context, guard func() error) context.Context {
+	return context.WithValue(ctx, guardKey{}, guard)
+}
+
+func checkSend(ctx context.Context) error {
+	if fn, ok := ctx.Value(guardKey{}).(func() error); ok {
+		return fn()
+	}
+	return nil
+}
 
 func WithAttemptObserver(ctx context.Context, observer AttemptObserver) context.Context {
 	return context.WithValue(ctx, observerKey{}, observer)
@@ -23,6 +39,15 @@ type observedTransport struct {
 }
 
 func (t observedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := checkSend(req.Context()); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	if t.observe == nil {
+		return t.base.RoundTrip(req)
+	}
 	finish := t.observe(req, t.provider)
 	resp, err := t.base.RoundTrip(req)
 	finish(resp, err)
@@ -33,7 +58,7 @@ func (t observedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 // use the original client, including its timeout and redirect policy.
 func (c *Client) forRequest(ctx context.Context, provider string) *http.Client {
 	observer, _ := ctx.Value(observerKey{}).(AttemptObserver)
-	if observer == nil {
+	if observer == nil && ctx.Value(guardKey{}) == nil {
 		return c.client
 	}
 	client := *c.client

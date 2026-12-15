@@ -22,7 +22,10 @@ type runUsage struct {
 	started     time.Time
 }
 
-func (env *turnEnv) observe(ctx context.Context, purpose string, pending *core.Maintenance) context.Context {
+func (env *turnEnv) observe(ctx context.Context, purpose, model string, pending *core.Maintenance) context.Context {
+	if env.cfg.Budget != nil {
+		ctx = retry.WithSendGuard(ctx, func() error { return env.cfg.Budget.Check(model) })
+	}
 	return retry.WithAttemptObserver(ctx, func(req *http.Request, _ string) func(*http.Response, error) {
 		book := &env.usage
 		book.mu.Lock()
@@ -36,6 +39,7 @@ func (env *turnEnv) observe(ctx context.Context, purpose string, pending *core.M
 				data, _ = json.Marshal(map[string]any{"usageMetadata": rec.Usage})
 			}
 			u := core.UsageFromPayload(data)
+			env.cfg.Budget.Record(model, rec, u)
 			var one core.TokenTotals
 			if rec.Wire == "count_tokens" {
 				// This measures the size of a future input. It is not a generation.
@@ -68,6 +72,9 @@ func (b *runUsage) total() core.TokenTotals {
 }
 
 func (env *turnEnv) reportTotals() {
+	if env.cfg.Budget != nil {
+		env.notifier.Promptf("%s\n", env.cfg.Budget.Summary())
+	}
 	b := &env.usage
 	b.mu.Lock()
 	defer b.mu.Unlock()

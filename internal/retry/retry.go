@@ -135,6 +135,10 @@ func (r *Retryer) Do(ctx context.Context, client *http.Client, req *http.Request
 	var lastReason string
 	var overrideBackoff time.Duration
 	for attempt := 0; attempt <= r.config.MaxRetries; attempt++ {
+		// A discarded response may have spent the remaining budget.
+		if err := checkSend(ctx); err != nil {
+			return nil, err
+		}
 		// Wait before retry (except first attempt)
 		if attempt > 0 {
 			backoff := r.calculateBackoff(attempt - 1)
@@ -226,6 +230,10 @@ func (r *Retryer) DoWithFunc(ctx context.Context, fn func() (*http.Response, err
 	var overrideBackoff time.Duration
 
 	for attempt := 0; attempt <= r.config.MaxRetries; attempt++ {
+		// A discarded response may have spent the remaining budget.
+		if err := checkSend(ctx); err != nil {
+			return nil, err
+		}
 		// Wait before retry (except first attempt)
 		if attempt > 0 {
 			backoff := r.calculateBackoff(attempt - 1)

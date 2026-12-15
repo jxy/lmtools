@@ -11,6 +11,7 @@ import (
 	"lmtools/internal/providerconfig"
 	"lmtools/internal/retry"
 	"lmtools/internal/session"
+	"lmtools/internal/spending"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,11 +19,14 @@ import (
 )
 
 type Config struct {
-	ContextCount   string
-	RoundInfo      string
-	PromptCache    string
-	ToolShownBytes int
-	Context        contextcfg.Binding
+	MaxTotalTokens  int64
+	MaxCost, Prices string
+	Budget          *spending.Meter `json:"-"`
+	ContextCount    string
+	RoundInfo       string
+	PromptCache     string
+	ToolShownBytes  int
+	Context         contextcfg.Binding
 	// Tool execution settings
 	MaxToolRounds    int    `json:"max_tool_rounds,omitempty"`
 	MaxToolParallel  int    `json:"max_tool_parallel,omitempty"`
@@ -117,6 +121,14 @@ func ParseFlags(args []string) (Config, error) {
 
 	if cfg.ContextCount != "generate" && cfg.ContextCount != "provider" {
 		return cfg, fmt.Errorf("invalid -context-count %q: use generate or provider", cfg.ContextCount)
+	}
+	budget, err := spending.New(cfg.MaxTotalTokens, cfg.MaxCost, cfg.Prices)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Budget = budget
+	if cfg.Budget != nil && (cfg.Embed || cfg.ArgoLegacy) {
+		return cfg, fmt.Errorf("spending limits require chat with provider usage")
 	}
 	explicit := applyExplicitFlags(fs, &cfg)
 	if err := validateSystemFlags(fs, cfg); err != nil {
@@ -215,6 +227,9 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.BoolVar(&cfg.ToolNonInteractive, "tool-non-interactive", false, "never prompt; with a whitelist, deny non-matching commands")
 	fs.IntVar(&cfg.MaxToolRounds, "max-tool-rounds", core.DefaultMaxToolRounds, "tool execution rounds per block before interactive confirmation")
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
+	fs.Int64Var(&cfg.MaxTotalTokens, "max-total-tokens", 0, "stop before another request or tool batch at this cumulative input and output token count (0 disables)")
+	fs.StringVar(&cfg.MaxCost, "max-cost", "", "stop before another request or tool batch at this estimated USD cost (requires -prices)")
+	fs.StringVar(&cfg.Prices, "prices", "", "dated model prices in USD per million tokens for -max-cost")
 	fs.StringVar(&cfg.RoundInfo, "round-info", "", "figures after tool rounds: full, brief or off")
 	fs.StringVar(&cfg.PromptCache, "prompt-cache", "", "Messages prompt caching: auto, off, block, previous, 1h")
 	fs.IntVar(&cfg.ToolShownBytes, "tool-shown-bytes", core.DefaultShownBytes, "maximum output bytes shown per tool result")

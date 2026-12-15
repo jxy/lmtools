@@ -161,6 +161,7 @@ type ToolChoice struct {
 
 // ToolExecutionConfig contains configuration for tool execution
 type ToolExecutionConfig struct {
+	BeforeTools func() error // Runs after persistence and before any new side effects.
 	// ResumeRef reads the saved position after the latest round. A run
 	// without a persistent session leaves it nil.
 	ResumeRef func() string
@@ -287,6 +288,26 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 	}()
 
 	for round := 0; len(response.ToolCalls) > 0; round++ {
+		// Save assistant's response with tool calls only on first round
+		// Subsequent rounds already saved their tool calls at the end of the previous iteration
+		if round == 0 {
+			if claim, err = claimRoundCalls(tc.ExecCfg.Journal, response.ToolCalls); err != nil {
+				return finish(err)
+			}
+			if err := persistAssistantRound(tc.Ctx, tc.ExecCfg.Store, response, tc.ExecCfg.ActualModel, tc.Logger); err != nil {
+				return finish(err)
+			}
+			presentedUnsaved = false
+		}
+
+		if check := tc.ExecCfg.BeforeTools; check != nil {
+			if err := check(); err != nil {
+				if ref := tc.ExecCfg.ResumeRef; ref != nil {
+					return finish(fmt.Errorf("%w. Pending calls saved. Use -resume %s with the same tools and empty input to continue with a fresh budget", err, ref()))
+				}
+				return finish(fmt.Errorf("%w. Stopped before executing tools without a saved session", err))
+			}
+		}
 		if round > 0 && round%maxRounds == 0 {
 			approved, err := executor.requestToolRoundLimitReset(tc.Ctx, maxRounds)
 			if err != nil {
@@ -299,18 +320,6 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 				}
 				return finish(fmt.Errorf("reached maximum tool execution rounds (%d). %s", maxRounds, hint))
 			}
-		}
-
-		// Save assistant's response with tool calls only on first round
-		// Subsequent rounds already saved their tool calls at the end of the previous iteration
-		if round == 0 {
-			if claim, err = claimRoundCalls(tc.ExecCfg.Journal, response.ToolCalls); err != nil {
-				return finish(err)
-			}
-			if err := persistAssistantRound(tc.Ctx, tc.ExecCfg.Store, response, tc.ExecCfg.ActualModel, tc.Logger); err != nil {
-				return finish(err)
-			}
-			presentedUnsaved = false
 		}
 
 		// Review, approve, execute, and display the batch. Approval preflight is

@@ -186,6 +186,47 @@ are checked against what the server offers after its own filters. An
 excluded tool takes precedence over an inclusion. Keep at least one tool
 in the selection. [Interactive MCP example](../README.md#mcp-servers)
 
+## Spending limits
+
+Use `-max-total-tokens 500000` to limit cumulative input and output
+across one lmc process, including all REPL turns. `-max-tokens` still
+controls a single reply. Use `-max-cost 2.50 -prices rates.json` for a
+USD estimate. With both limits, the first one reached stops further
+requests. Neither limit applies by default.
+
+This example uses invented prices. Replace the name and figures with
+those for your model. Each entry needs all five rates per million tokens
+and positive input and output rates. Set unused cache rates to zero.
+
+```json
+{
+  "Date": "2026-12-15",
+  "Models": {
+    "example-model": {
+      "Input": 4, "Read": 1, "Write5m": 5, "Write1h": 8, "Output": 20
+    }
+  }
+}
+```
+
+The requested model must have an entry. A reported deployment with its
+own entry takes precedence. Unknown write lifetimes use the higher write
+rate. The estimate includes cache reads and writes, retries, checkpoint
+writers and sizing generations. An input count from the count endpoint
+describes a future request and adds no spend. These limits cover lmc chat
+requests. They exclude commands, MCP services, model discovery, embedding
+mode and legacy Argo. They cannot see retries made by a proxy.
+
+The limit applies when usage arrives. An entire reply can exceed the
+remaining allowance. Incomplete or absent usage, including a failed send
+with no counts, stops further work under either limit. A completed answer
+is retained. If more requests or tools are needed, lmc reports the stop
+and returns an error. Pending calls can be resumed with the usual
+approval rules and a new budget. `-no-session` has no recovery point.
+
+The model sees the remaining allowance on the tool status line unless
+`-round-info off` is set. The terminal summary and `/info` show spending.
+
 ## Recovering a tool round
 
 When a process stops with calls pending, resume with the same tools,

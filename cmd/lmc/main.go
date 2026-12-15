@@ -57,9 +57,12 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	if err != nil {
 		return out, err
 	}
+	if err := env.cfg.Budget.Check(rb.Model); err != nil {
+		return out, err
+	}
 	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, rb.Request, rb.Body, getOperationName(env.cfg))
 
-	resp, err := env.sendTask(ctx, newRetryClient(ctx, env.cfg), rb.Request, rb.Body, opts.Window)
+	resp, err := env.sendTask(ctx, newRetryClient(ctx, env.cfg), rb.Request, rb.Body, opts.Window, rb.Model)
 	if err != nil {
 		return out, err
 	}
@@ -189,14 +192,18 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 
 	bodyBytes := len(rb.Body)
 	execCfg := core.ToolExecutionConfig{
+		BeforeTools: func() error { return env.cfg.Budget.Check(rb.Model) },
 		RoundLine: func(round int, reply core.Response, results []core.ToolResult) string {
 			return env.roundLine(opts, bodyBytes, round, reply, results)
 		},
 		Store: store,
 		Send: func(ctx context.Context, req *http.Request, body []byte) (*http.Response, error) {
+			if err := env.cfg.Budget.Check(rb.Model); err != nil {
+				return nil, err
+			}
 			bodyBytes = len(body)
 			logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, "tool_result_input")
-			return env.sendTask(ctx, retryClient, req, body, opts.Window)
+			return env.sendTask(ctx, retryClient, req, body, opts.Window, rb.Model)
 		},
 		ActualModel: rb.Model,
 	}
@@ -329,6 +336,9 @@ func run(notifier core.Notifier) error {
 		if err := cfg.Store().Check(); err != nil {
 			return err
 		}
+	}
+	if err := cfg.Budget.Check(core.EffectiveChatModel(opts)); err != nil {
+		return err
 	}
 	var lineage []session.Message
 	if !cfg.NoSession && cfg.Start.Message != "" {

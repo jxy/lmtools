@@ -100,6 +100,9 @@ func (l *replLoop) showInfo() {
 		pending = "none"
 	}
 	n.Promptf("Pending: %s\nLogs: %s\n", pending, l.env.logDir)
+	if l.env.cfg.Budget != nil {
+		n.Promptf("%s\n", l.env.cfg.Budget.Summary())
+	}
 	defs := core.AdvertisedTools(l.base)
 	n.Promptf("Tools: %d\n", len(defs))
 	for _, def := range defs {

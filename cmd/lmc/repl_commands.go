@@ -280,6 +280,12 @@ func (l *replLoop) setModel(model string) {
 	}
 	next := l.base
 	next.Model = model
+	if l.env != nil && l.env.cfg != nil {
+		if err := l.env.cfg.Budget.Check(core.EffectiveChatModel(next)); err != nil {
+			l.env.notifier.Errorf("%v", err)
+			return
+		}
+	}
 	if next.Context.Enabled() {
 		var lineage []session.Message
 		if at := l.current(); at.Message != "" {

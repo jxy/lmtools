@@ -44,7 +44,7 @@ func (env *turnEnv) providerCount(ctx context.Context, cfg core.RequestOptions, 
 	}
 	req.Header = original.Header.Clone()
 	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, strings.TrimSuffix(op, "_input")+"_count_input")
-	resp, err := sendWithRetry(env.observe(ctx, "sizing", pending), newRetryClient(ctx, env.cfg), req)
+	resp, err := sendWithRetry(env.observe(ctx, "sizing", core.EffectiveChatModel(cfg), pending), newRetryClient(ctx, env.cfg), req)
 	if err != nil {
 		return 0, false, err
 	}

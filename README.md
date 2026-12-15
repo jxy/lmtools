@@ -420,6 +420,9 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
 | `-max-tool-rounds N` | Allow `64` rounds by default. At the limit, grant another block in the terminal or [resume saved calls](docs/tool-approval.md#recovering-a-tool-round). |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
+| `-max-total-tokens N` | Stop before more work after N input and output tokens across the process. Zero disables the limit. |
+| `-max-cost USD` | Limit estimated generation cost for this process using `-prices`. |
+| `-prices FILE` | Read [dated model prices](docs/tool-approval.md#spending-limits) in USD per million tokens. |
 | `-round-info MODE` | After a tool batch, show the model round and estimated context usage (`brief`), include run totals and time (`full`, default), or omit this line (`off`). |
 | `-prompt-cache MODE` | Messages tools, resumes and REPL sessions request caching by default (`auto`). Use `off`, `1h`, `block` for a last-block marker, or `previous` for the automatic marker plus the previous round. Gateway support and billing vary. |
 | `-tool-shown-bytes N` | Show at most N bytes of output (default 40,000), bounded by the capture limit. Long results include both ends and a path to the saved capture. |
@@ -429,6 +432,10 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-log-dir DIR` | Set the log directory. |
 | `-log-level LEVEL` | Choose `DEBUG`, `INFO` (default), `WARN`, or `ERROR`. |
 | `-version` | Print the build version and exit. |
+
+Spending limits are optional. A request can overshoot either limit.
+The next tool batch stays pending for `-resume`. A new process starts
+a fresh budget. [Spending limits](docs/tool-approval.md#spending-limits)
 
 After multiple provider attempts, lmc reports a run total on stderr with
 task, checkpoint writer and sizing costs in tokens. Input includes cached

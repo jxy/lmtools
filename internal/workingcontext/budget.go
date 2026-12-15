@@ -9,6 +9,7 @@ import (
 	"lmtools/internal/core"
 	lmerrors "lmtools/internal/errors"
 	"lmtools/internal/mcp"
+	"lmtools/internal/spending"
 	"net/http"
 )
 
@@ -194,7 +195,7 @@ func (e *Engine) measure(ctx context.Context, messages []core.TypedMessage, prev
 			}
 			// Text probes use the same credential. Preserve the provider's
 			// refusal so the caller can renew access and retry this input.
-			if credentialRefusal(err) || errors.Is(err, context.Canceled) {
+			if credentialRefusal(err) || errors.Is(err, context.Canceled) || errors.Is(err, spending.ErrStopped) {
 				return fmt.Errorf("measure input with provider: %w", err)
 			}
 			if e.Notice != nil {
@@ -268,7 +269,7 @@ func (e *Engine) measureText(ctx context.Context, messages []core.TypedMessage, 
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				if credentialRefusal(err) || errors.Is(err, context.Canceled) {
+				if credentialRefusal(err) || errors.Is(err, context.Canceled) || errors.Is(err, spending.ErrStopped) {
 					return fmt.Errorf("measure protected text: %w", err)
 				}
 				if err != nil || count <= 0 {
