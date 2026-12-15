@@ -10,6 +10,7 @@ import (
 
 func TestRoundFeedback(t *testing.T) {
 	env := turnEnv{cfg: &config.Config{}}
+	env.usage.sent = 1
 	env.usage.task = core.TokenTotals{Input: 120, Attempts: 1, Read: 90}
 	opts := core.RequestOptions{MaxToolRounds: 32}
 	for _, mode := range []string{"full", "brief", "off"} {

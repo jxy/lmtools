@@ -1,16 +1,12 @@
 package core
 
-import (
-	"fmt"
-	"time"
-)
+import "fmt"
 
 // TokenTotals counts input once including the cached part on every wire.
 // Cache and reasoning figures are details, never additional output.
 type TokenTotals struct {
 	Attempts, Unknown, Partial            int
 	Input, Output, Read, Write, Reasoning int64
-	Elapsed                               time.Duration
 }
 type Maintenance struct{ Writer, Sizing TokenTotals }
 
@@ -23,12 +19,10 @@ func (t *TokenTotals) Add(u TokenTotals) {
 	t.Read += u.Read
 	t.Write += u.Write
 	t.Reasoning += u.Reasoning
-	t.Elapsed += u.Elapsed
 }
 
-func (t *TokenTotals) Record(u *Usage, partial bool, elapsed time.Duration) {
+func (t *TokenTotals) Record(u *Usage, partial bool) {
 	t.Attempts++
-	t.Elapsed += elapsed
 	if u == nil || !u.hasAny() {
 		t.Unknown++
 		return

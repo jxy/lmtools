@@ -7,7 +7,7 @@ import (
 
 // AttemptObserver runs before each HTTP exchange, including retries and
 // redirects. Its callback may wrap the response body before any caller
-// reads it, including the retry loop's discard path.
+// reads it, including the retry loop's discard path. A nil callback only counts sends.
 type AttemptObserver func(*http.Request, string) func(*http.Response, error)
 
 type observerKey struct{}
@@ -25,7 +25,9 @@ type observedTransport struct {
 func (t observedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	finish := t.observe(req, t.provider)
 	resp, err := t.base.RoundTrip(req)
-	finish(resp, err)
+	if finish != nil {
+		finish(resp, err)
+	}
 	return resp, err
 }
 

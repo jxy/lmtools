@@ -16,7 +16,7 @@ import (
 // thinking, and remember that omission on the branch that receives the reply.
 func (env *turnEnv) sendTask(ctx context.Context, client *retry.Client, req *http.Request, body []byte, w *core.PromptWindow) (*http.Response, error) {
 	send := func(r *http.Request) (*http.Response, error) {
-		return sendWithRetry(env.observe(ctx, "task", nil), client, r)
+		return sendWithRetry(env.usage.observe(ctx), client, r)
 	}
 	resp, err := send(req)
 	if err != nil || w == nil || w.Recovered || resp.StatusCode != 400 || !strings.HasSuffix(req.URL.Path, "/messages") {

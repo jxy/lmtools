@@ -19,7 +19,7 @@ func showBranchUsage(w io.Writer, tree Tree, id string) {
 			shared = true
 		}
 		if m.Role == core.RoleAssistant {
-			total.Record(m.Usage, m.Incomplete, 0)
+			total.Record(m.Usage, m.Incomplete)
 			hasUsage = hasUsage || m.Usage != nil
 		}
 		if r := m.Receipt; r != nil && r.Maintenance != nil {

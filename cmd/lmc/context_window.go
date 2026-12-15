@@ -85,14 +85,15 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 		pending = core.Maintenance{}
 		return &result
 	}
-	send := func(ctx context.Context, cfg core.RequestOptions, messages []core.TypedMessage, tools []core.ToolDefinition, op string) (core.Response, error) {
+	send := func(ctx context.Context, cfg core.RequestOptions, messages []core.TypedMessage, tools []core.ToolDefinition, op string) (reply core.Response, sendErr error) {
 		req, body, err := core.BuildChatRequest(cfg, messages, core.ChatBuildOptions{ToolDefs: tools})
 		if err != nil {
 			return core.Response{}, err
 		}
-		purpose := "writer"
-		if strings.HasPrefix(op, "context_measure") {
-			purpose = "sizing"
+		sizing := strings.HasPrefix(op, "context_measure")
+		usage, all := &pending.Writer, &env.usage.maintenance.Writer
+		if sizing {
+			usage, all = &pending.Sizing, &env.usage.maintenance.Sizing
 			if nativeCount && strings.HasSuffix(req.URL.Path, "/messages") {
 				n, ok, countErr := env.providerCount(ctx, cfg, req, body, op, &pending)
 				if countErr != nil {
@@ -106,11 +107,22 @@ func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.En
 			}
 		}
 		logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
-		resp, err := sendWithRetry(env.observe(ctx, purpose, &pending), newRetryClient(ctx, env.cfg), req)
+		before := env.usage.sent
+		defer func() {
+			n := env.usage.sent - before
+			if n == 0 {
+				return
+			}
+			counts := core.TokenTotals{Attempts: n - 1, Unknown: n - 1}
+			counts.Record(reply.Usage, sendErr != nil || reply.IncompleteReason != "")
+			usage.Add(counts)
+			all.Add(counts)
+		}()
+		resp, err := sendWithRetry(env.usage.observe(ctx), newRetryClient(ctx, env.cfg), req)
 		if err != nil {
 			return core.Response{}, err
 		}
-		return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, purpose == "sizing"}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
+		return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, sizing}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
 	}
 	ask := func(ctx context.Context, instructions, source string, measure bool) (core.Response, error) {
 		writer := opts

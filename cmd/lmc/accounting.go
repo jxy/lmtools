@@ -2,87 +2,53 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"lmtools/internal/attempt"
-	"lmtools/internal/constants"
 	"lmtools/internal/core"
-	"lmtools/internal/logger"
 	"lmtools/internal/retry"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
 )
 
+// Requests in a run are sequential. Count sends at the transport, then
+// use the response parser's counts once. Discarded attempts stay unknown.
 type runUsage struct {
-	mu          sync.Mutex
+	sent        int
 	task        core.TokenTotals
 	maintenance core.Maintenance
 	started     time.Time
 }
 
-func (env *turnEnv) observe(ctx context.Context, purpose string, pending *core.Maintenance) context.Context {
-	return retry.WithAttemptObserver(ctx, func(req *http.Request, _ string) func(*http.Response, error) {
-		book := &env.usage
-		book.mu.Lock()
-		if book.started.IsZero() {
-			book.started = time.Now()
+func (b *runUsage) observe(ctx context.Context) context.Context {
+	return retry.WithAttemptObserver(ctx, func(*http.Request, string) func(*http.Response, error) {
+		if b.started.IsZero() {
+			b.started = time.Now()
 		}
-		book.mu.Unlock()
-		return attempt.Observe(req, attempt.Record{}, constants.DefaultMaxResponseBodySize, func(rec attempt.Record) {
-			data, _ := json.Marshal(map[string]any{"usage": rec.Usage})
-			if rec.Wire == "google" {
-				data, _ = json.Marshal(map[string]any{"usageMetadata": rec.Usage})
-			}
-			u := core.UsageFromPayload(data)
-			var one core.TokenTotals
-			if rec.Wire == "count_tokens" {
-				// This measures the size of a future input. It is not a generation.
-				one.Attempts, one.Elapsed = 1, time.Duration(rec.DurationNS)
-			} else {
-				one.Record(u, rec.UsageState == "partial", time.Duration(rec.DurationNS))
-			}
-			book.mu.Lock()
-			defer book.mu.Unlock()
-			switch purpose {
-			case "writer":
-				book.maintenance.Writer.Add(one)
-				pending.Writer.Add(one)
-			case "sizing":
-				book.maintenance.Sizing.Add(one)
-				pending.Sizing.Add(one)
-			default:
-				book.task.Add(one)
-			}
-			logger.From(ctx).Infof("Provider attempt: purpose=%s start=%s end=%s status=%d state=%s usage=%s", purpose, rec.Started.Format(time.RFC3339Nano), rec.Ended.Format(time.RFC3339Nano), rec.Status, rec.UsageState, data)
-		})
+		b.sent++
+		return nil
 	})
 }
 
+type taskOutput struct {
+	core.ResponseOutput
+	book *runUsage
+}
+
+func (o taskOutput) HandleResponseComplete(r core.Response) {
+	o.book.task.Record(r.Usage, r.CompletionError != nil || r.IncompleteReason != "")
+	o.ResponseOutput.HandleResponseComplete(r)
+}
+
 func (b *runUsage) total() core.TokenTotals {
-	result := b.task
-	result.Add(b.maintenance.Writer)
-	result.Add(b.maintenance.Sizing)
-	return result
+	t := b.task
+	t.Add(b.maintenance.Writer)
+	t.Add(b.maintenance.Sizing)
+	t.Unknown += b.sent - t.Attempts
+	t.Attempts = b.sent
+	return t
 }
 
 func (env *turnEnv) reportTotals() {
 	b := &env.usage
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	total := b.total()
-	if total.Attempts <= 1 {
-		return
+	if b.sent > 1 {
+		env.notifier.Promptf("Run total: %s in %s\n", b.total(), time.Since(b.started).Round(time.Millisecond))
 	}
-	var parts []string
-	for _, p := range []struct {
-		name string
-		t    core.TokenTotals
-	}{{"task", b.task}, {"writer", b.maintenance.Writer}, {"sizing", b.maintenance.Sizing}} {
-		if p.t.Attempts > 0 {
-			parts = append(parts, fmt.Sprintf("%s %s in %s", p.name, p.t, p.t.Elapsed.Round(time.Millisecond)))
-		}
-	}
-	env.notifier.Promptf("Run total: %s in %s | %s\n", total, time.Since(b.started).Round(time.Millisecond), strings.Join(parts, " | "))
 }

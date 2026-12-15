@@ -33,7 +33,7 @@ func TestAttemptRecordsThroughProxy(t *testing.T) {
 	} {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%s/%v", tc.provider, tc.path, stream), func(t *testing.T) {
-				cfg := &Config{Provider: tc.provider, ProviderURL: "http://mock.invalid/v1", ProviderKeySet: ProviderKeySet{AnthropicAPIKey: credential, OpenAIAPIKey: credential}, ArgoUser: credential, SessionsDir: t.TempDir()}
+				cfg := &Config{LogAttempts: true, Provider: tc.provider, ProviderURL: "http://mock.invalid/v1", ProviderKeySet: ProviderKeySet{AnthropicAPIKey: credential, OpenAIAPIKey: credential}, ArgoUser: credential, SessionsDir: t.TempDir()}
 				n := 0
 				client := retry.NewClientForTesting(time.Second, 1, &retryLoggerAdapter{ctx: t.Context()}, extractRequestLogger)
 				client.GetHTTPClient().Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -157,5 +157,18 @@ func TestAttemptFragmentsDoNotChangeWire(t *testing.T) {
 	_ = resp.Body.Close()
 	if received.String() != payload || record.Usage["input_tokens"] != int64(0) || record.Usage["cache_read_input_tokens"] != int64(512) || record.StopReason != "end_turn" || record.ContentEvents != 1 || record.UsageState != "final" {
 		t.Fatalf("record=%+v", record)
+	}
+}
+
+func TestAttemptObserverIsOptIn(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if (requestAttempts(r.Context()) != nil) != enabled {
+				t.Errorf("LogAttempts=%v", enabled)
+			}
+		})
+		_ = captureStderrWithLevel(t, "info", func() {
+			NewProxyMiddleware(handler, &Config{LogAttempts: enabled}).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/models", nil))
+		})
 	}
 }

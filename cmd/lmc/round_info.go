@@ -17,8 +17,6 @@ func (env *turnEnv) roundLine(opts core.RequestOptions, bodyBytes, round int, re
 	}
 	n += workingcontext.RoundSize(reply, results)
 	book := &env.usage
-	book.mu.Lock()
-	defer book.mu.Unlock()
 	totals := book.total()
 	var extra string
 	if env.cfg.RoundInfo != "brief" {

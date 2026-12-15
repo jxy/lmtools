@@ -479,7 +479,7 @@ Add new cases under `testdata/api-fixtures/` when expanding request or response 
 
 ## Provider attempts
 
-At INFO, each `provider_attempt` entry describes one outbound HTTP exchange.
+With `-log-attempts` and INFO logging, each `provider_attempt` entry describes one outbound HTTP exchange. Detailed observation is off by default.
 The proxy writes it when the response ends, the reader closes it or the
 transport fails. A process killed before then can leave an unfinished
 exchange unrecorded. Retries, including discarded error replies, have

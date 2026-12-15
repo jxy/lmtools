@@ -44,7 +44,12 @@ func (env *turnEnv) providerCount(ctx context.Context, cfg core.RequestOptions, 
 	}
 	req.Header = original.Header.Clone()
 	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, strings.TrimSuffix(op, "_input")+"_count_input")
-	resp, err := sendWithRetry(env.observe(ctx, "sizing", pending), newRetryClient(ctx, env.cfg), req)
+	before := env.usage.sent
+	resp, err := sendWithRetry(env.usage.observe(ctx), newRetryClient(ctx, env.cfg), req)
+	// Counts describe a future prompt, never a generation.
+	n := env.usage.sent - before
+	pending.Sizing.Attempts += n
+	env.usage.maintenance.Sizing.Attempts += n
 	if err != nil {
 		return 0, false, err
 	}

@@ -430,9 +430,9 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-log-level LEVEL` | Choose `DEBUG`, `INFO` (default), `WARN`, or `ERROR`. |
 | `-version` | Print the build version and exit. |
 
-After multiple provider attempts, lmc reports token totals on stderr
-for the task, checkpoint writer and sizing requests. Input includes
-cached tokens once. Unknown and partial attempts are counted separately.
+After multiple provider attempts, lmc reports the combined token total on
+stderr. It counts cached input once and marks discarded retries and
+replies without usage as unknown. Partial counts are labeled separately.
 `-show` and `-show-sessions` show saved branch usage. Branches can share
 replies and checkpoints, so adding their totals can count the same work twice.
 
@@ -578,7 +578,7 @@ For native Argo the model *after mapping* selects the route.
 
 `-argo-legacy` selects Argo's legacy endpoints for all chat models.
 
-At INFO the proxy logs one `provider_attempt` record for each upstream
+With `-log-attempts` the proxy logs one `provider_attempt` record at INFO for each upstream
 HTTP attempt, including retries. With `-log-format json` the log's `message`
 contains that label followed by JSON. Group by `request_id` within a proxy
 process and sort by `attempt`. The [attempt fields](docs/api-support-matrix.md#provider-attempts)
@@ -598,6 +598,7 @@ Connection flags, including `-chat-completions`, are shared with `lmc`.
 | `-max-request-body-size N` | Limit incoming bodies in MB (default `512`, each MB is 1,048,576 bytes). |
 | `-strip-encrypted-reasoning` | Drop encrypted reasoning and compaction input items when recovering a direct Responses session. |
 | `-log-level LEVEL` | Choose `DEBUG`, `INFO` (default), `WARN`, or `ERROR`. |
+| `-log-attempts` | Record usage and timing per upstream attempt at INFO (off by default). |
 | `-log-format FORMAT` | Write `text` (default) or `json` logs to stderr. |
 | `-version` | Print the build version and exit. |
 

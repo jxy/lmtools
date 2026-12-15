@@ -95,6 +95,7 @@ Request Options:
 
 Logging Options:
   -log-level string          Log level: DEBUG, INFO, WARN, ERROR (default: "INFO")
+  -log-attempts              Log individual provider attempts at INFO
   -log-format string         Log format: text, json (default: "text")
 
 Other Options:
@@ -137,8 +138,9 @@ type commandLine struct {
 	stripEncryptedReasoning bool
 
 	// Logging
-	logLevel  string
-	logFormat string
+	logLevel    string
+	logFormat   string
+	logAttempts bool
 
 	showVersion bool
 }
@@ -160,6 +162,7 @@ func registerFlags(fs *flag.FlagSet, c *commandLine) {
 
 	// Logging flags
 	fs.StringVar(&c.logLevel, "log-level", "INFO", "Log level (DEBUG, INFO, WARN, ERROR)")
+	fs.BoolVar(&c.logAttempts, "log-attempts", false, "log detailed provider attempts at INFO")
 	fs.StringVar(&c.logFormat, "log-format", "text", "Log format (text, json)")
 
 	fs.BoolVar(&c.showVersion, "version", false, "Print version information and exit")
@@ -222,6 +225,7 @@ func main() {
 		ModelsURL:               providerOpts.ModelsURL,
 		StripEncryptedReasoning: cl.stripEncryptedReasoning,
 		ModelMapRules:           modelMapRules,
+		LogAttempts:             cl.logAttempts,
 		MaxRequestBodySize:      maxRequestBodySizeBytes,
 		SessionsDir:             cl.sessionsDir,
 	}

@@ -43,7 +43,7 @@ func (m *ProxyMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Request-ID", requestID)
 	ctx = context.WithValue(ctx, logger.RequestIDKey{}, requestID)
 	ctx = withUnknownFieldWarnings(ctx, m.unknownFields)
-	if logger.From(ctx).IsInfoEnabled() {
+	if m.config != nil && m.config.LogAttempts && logger.From(ctx).IsInfoEnabled() {
 		ctx = withAttemptLog(ctx, r.URL.Path, m.config)
 	}
 
