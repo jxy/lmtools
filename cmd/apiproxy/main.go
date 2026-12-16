@@ -59,6 +59,7 @@ for Anthropic, OpenAI, Google, and Argo providers.
 Server Options:
   -host string               Host to bind the server to (default: "127.0.0.1")
   -port int                  Port to bind (0 selects a free port, default: 8082)
+  -client-key-file string    Require this separate key for incoming requests
   -sessions-dir string       Stateful Responses API sessions directory
                             (default: ~/.apiproxy/sessions)
 
@@ -127,8 +128,9 @@ Examples:
 
 // commandLine holds what apiproxy's flags set.
 type commandLine struct {
-	host string
-	port int
+	host          string
+	port          int
+	clientKeyFile string
 
 	// Configuration
 	providerOpts            providerconfig.Options
@@ -151,6 +153,8 @@ func registerFlags(fs *flag.FlagSet, c *commandLine) {
 	// Server flags
 	fs.StringVar(&c.host, "host", "127.0.0.1", "Host to bind the server to")
 	fs.IntVar(&c.port, "port", 8082, "Port to bind the server to")
+
+	fs.StringVar(&c.clientKeyFile, "client-key-file", "", "Require a separate client key on incoming requests")
 
 	// Configuration flags
 	providerconfig.RegisterFlags(fs, &c.providerOpts, providerconfig.Defaults{Provider: constants.ProviderArgo})
@@ -252,6 +256,17 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to create server: %v\n", err)
 		os.Exit(1)
+	}
+
+	// Authenticate before middleware logs the client request. Only the
+	// configured provider credential belongs on the upstream request.
+	if cl.clientKeyFile != "" {
+		key, err := auth.ReadKeyFile(cl.clientKeyFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to load client key: %v\n", err)
+			os.Exit(1)
+		}
+		server = auth.RequireClientKey(server, key)
 	}
 
 	httpServer := &http.Server{

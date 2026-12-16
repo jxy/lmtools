@@ -530,8 +530,12 @@ restart the watch. [Background services and proxy setup](docs/alcf-inference.md)
 
 Start the proxy with the provider you want your clients to reach. It listens
 on `127.0.0.1:8082` by default and authenticates upstream with the credentials
-you supply to the process. Anyone able to reach the listener can send
-requests using those credentials.
+you supply to the process. By default anyone able to reach the listener
+can use those credentials. To restrict access, give `apiproxy` a separate
+`-client-key-file` and give `lmc` that file as its `-api-key-file`.
+The proxy accepts a bearer token or `x-api-key` and removes the client
+credentials before logging and forwarding the request. Keep the listener
+on loopback or protect the connection with TLS.
 
 ```sh
 apiproxy -provider argo -argo-user "$USER"
@@ -597,6 +601,7 @@ Connection flags, including `-chat-completions`, are shared with `lmc`.
 | --- | --- |
 | `-host ADDRESS` | Bind to this address (default `127.0.0.1`). |
 | `-port N` | Listen on this port (default `8082`). Use `0` to choose a free port and report it at INFO. |
+| `-client-key-file FILE` | Require a separate key for all incoming requests. Read once at startup. |
 | `-model-map REGEX=MODEL_NAME` | Add an ordered model mapping. Repeat for more rules. |
 | `-sessions-dir DIR` | Store converted Responses and conversations here. Give each proxy process its own directory, separate from `lmc`. |
 | `-max-request-body-size N` | Limit incoming bodies in MB (default `512`, each MB is 1,048,576 bytes). |
