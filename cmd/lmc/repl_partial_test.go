@@ -49,7 +49,10 @@ func TestREPLInterruptedAnswerKeepsWhatWasRead(t *testing.T) {
 	notifier.waitFor(t, "Turn cancelled; saved through 0001/0003, partial assistant response.")
 	typeTurns(t, w, "continue\n", true)
 	select {
-	case <-result:
+	case err := <-result:
+		if err == nil || !strings.Contains(err.Error(), "1 REPL turn(s) failed") {
+			t.Fatalf("run() error = %v, want the cancelled pipe turn to fail", err)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("loop did not end")
 	}
