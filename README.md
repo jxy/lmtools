@@ -621,7 +621,7 @@ Connection flags, including `-chat-completions`, are shared with `lmc`.
 | --- | --- | --- |
 | `GET` | `/` | Health. Returns `{"status":"ok","name":"lmtools-proxy"}`. |
 | `GET` | `/api/hello` | Liveness. Returns `{"message":"hello"}`. |
-| `GET` | `/v1/models` | List the backend's models. |
+| `GET` | `/v1/models` | List the backend's models. Argo clients can also use `/api/v1/models/`. |
 | `POST` | `/v1/messages` | Anthropic Messages, including streaming. |
 | `POST` | `/v1/messages/count_tokens` | Count or estimate input tokens. |
 | `POST` | `/v1/chat/completions` | OpenAI Chat Completions, including streaming. |

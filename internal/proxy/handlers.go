@@ -35,7 +35,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleOpenAIResponsesInputTokens(w, r)
 	case "/v1/responses/compact":
 		s.handleOpenAIResponsesCompact(w, r)
-	case "/v1/models":
+	case "/v1/models", "/api/v1/models/":
 		s.handleModels(w, r)
 	default:
 		if strings.HasPrefix(r.URL.Path, "/v1/responses/") {

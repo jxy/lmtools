@@ -834,3 +834,23 @@ func TestModelsEndpointWarnsOnUnknownModelFields(t *testing.T) {
 		}
 	}
 }
+
+func TestArgoModelsThroughProxy(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/models/" {
+			t.Errorf("provider path = %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"models":["claudeopus55","gpt62astra"]}`))
+	}))
+	defer up.Close()
+	server, cleanup := NewTestServer(t, &Config{Provider: constants.ProviderArgo, ProviderURL: up.URL, ArgoUser: "fixture"})
+	defer cleanup()
+	for _, path := range []string{"/api/v1/models/", "/v1/models"} {
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		var result struct{ Data []ModelItem }
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Data) != 2 || result.Data[0].ID != "claudeopus55" {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}

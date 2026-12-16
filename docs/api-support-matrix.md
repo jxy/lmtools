@@ -12,6 +12,9 @@ With a function available, required tool selection maps to `required` on
 Chat, `{"type":"any"}` on Messages and `ANY` on Google. Buffered and
 streamed requests follow the same rule.
 
+`GET /api/v1/models/` serves the same catalog as `GET /v1/models` for clients
+using the native Argo URL layout. Both use the configured provider.
+
 ## Canonical Internal Request Fields
 
 `TypedRequest` carries these fields between provider formats.
