@@ -343,7 +343,10 @@ func (c AnthropicContent) ToMap() map[string]interface{} {
 		m["name"] = c.Name
 	}
 
-	if len(c.Input) > 0 {
+	if c.Type == "tool_use" && len(bytes.TrimSpace(c.Input)) == 0 {
+		// Older Chat histories can contain an empty argument string.
+		m["input"] = map[string]any{}
+	} else if len(c.Input) > 0 {
 		m["input"] = c.Input
 	}
 

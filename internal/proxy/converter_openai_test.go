@@ -442,3 +442,27 @@ func TestToolCallConversion(t *testing.T) {
 func intPtrTest(i int) *int {
 	return &i
 }
+
+func TestChatToolWithBlankArgumentsReplaysToClaude(t *testing.T) {
+	for _, args := range []string{"", "  ", `{"id":1}`, `{"id":`} {
+		input := &OpenAIRequest{Model: "claude-test", Messages: []OpenAIMessage{
+			{Role: "user", Content: "read"},
+			{Role: "assistant", ToolCalls: []ToolCall{{ID: "test", Type: "function", Function: FunctionCall{Name: "read", Arguments: args}}}},
+			{Role: "tool", ToolCallID: "test", Content: "ok"},
+		}}
+		out, err := ConvertOpenAIRequestToAnthropic(t.Context(), input)
+		if args == `{"id":` {
+			if err == nil {
+				t.Fatal("accepted malformed arguments")
+			}
+			continue
+		}
+		want := args
+		if strings.TrimSpace(args) == "" {
+			want = "{}"
+		}
+		if err != nil || !strings.Contains(string(out.Messages[1].Content), `"input":`+want) {
+			t.Fatalf("arguments %q: %v, %+v", args, err, out)
+		}
+	}
+}

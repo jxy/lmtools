@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"lmtools/internal/constants"
 	"lmtools/internal/core"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -202,6 +203,53 @@ func assertOpenAIRoles(t *testing.T, messages []OpenAIMessage, roles ...string) 
 	for i, role := range roles {
 		if string(messages[i].Role) != role {
 			t.Fatalf("messages[%d].Role = %q, want %q; messages=%+v", i, messages[i].Role, role, messages)
+		}
+	}
+}
+
+func TestChatStreamEmitsEmptyToolObjectOnce(t *testing.T) {
+	for _, tt := range []struct {
+		start, delta, want string
+	}{
+		{`{}`, "", `{}`},
+		{`{}`, `""`, `{}`},
+		{`{}`, `"   "`, `{}`},
+		{`{}`, `"{\"n\":1}"`, `{"n":1}`},
+		{`{"n":9007199254740993}`, "", `{"n":9007199254740993}`},
+	} {
+		r := httptest.NewRecorder()
+		writer, err := NewOpenAIStreamWriter(r, "claude-test", t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := NewOpenAIStreamConverter(writer, t.Context())
+		event := func(kind, body string) {
+			t.Helper()
+			if err := c.HandleAnthropicEvent(kind, json.RawMessage(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		event(EventContentBlockStart, `{"index":1,"content_block":{"type":"tool_use","name":"read","id":"call","input":`+tt.start+`}}`)
+		if tt.delta != "" {
+			event(EventContentBlockDelta, `{"index":1,"delta":{"type":"input_json_delta","partial_json":`+tt.delta+`}}`)
+		}
+		event(EventContentBlockStop, `{"index":1}`)
+		var got string
+		for line := range strings.SplitSeq(r.Body.String(), "\n") {
+			data, ok := strings.CutPrefix(line, "data: ")
+			if !ok {
+				continue
+			}
+			var chunk OpenAIStreamChunk
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range chunk.Choices[0].Delta.ToolCalls {
+				got += tc.Function.Arguments
+			}
+		}
+		if strings.TrimSpace(got) != tt.want {
+			t.Fatalf("%+v: got arguments %q", tt, got)
 		}
 	}
 }

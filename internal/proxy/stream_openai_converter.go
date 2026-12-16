@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"lmtools/internal/core"
+	"strings"
 )
 
 // OpenAIStreamConverter converts from various provider formats to OpenAI streaming format.
 type OpenAIStreamConverter struct {
 	writer           *OpenAIStreamWriter
 	currentToolIndex int
-	toolCallsByIndex map[int]*ToolCallDelta
+	pendingInput     map[int]string
 	accumulatedText  string
 	hasStarted       bool
 	ctx              context.Context
@@ -21,9 +22,9 @@ type OpenAIStreamConverter struct {
 // NewOpenAIStreamConverter creates a new converter.
 func NewOpenAIStreamConverter(writer *OpenAIStreamWriter, ctx context.Context) *OpenAIStreamConverter {
 	return &OpenAIStreamConverter{
-		writer:           writer,
-		toolCallsByIndex: make(map[int]*ToolCallDelta),
-		ctx:              ctx,
+		writer:       writer,
+		pendingInput: make(map[int]string),
+		ctx:          ctx,
 	}
 }
 
@@ -49,6 +50,11 @@ func (c *OpenAIStreamConverter) writeToolCallStart(index int, toolCall *ToolCall
 	return c.writer.WriteToolCallDelta(index, toolCall, nil, nil)
 }
 
+func (c *OpenAIStreamConverter) writeArguments(index int, arguments string) error {
+	delta := &ToolCallDelta{Index: index, Function: &FunctionCallDelta{Arguments: arguments}}
+	return c.writer.WriteToolCallDelta(index, delta, nil, nil)
+}
+
 // HandleAnthropicEvent processes an Anthropic streaming event and converts to OpenAI format.
 func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json.RawMessage) error {
 	switch eventType {
@@ -56,22 +62,34 @@ func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json
 		return nil
 
 	case EventContentBlockStart:
-		var event ContentBlockStartEvent
+		var event struct {
+			Index int
+			Block struct {
+				Type, ID, Name string
+				Input          json.RawMessage
+			} `json:"content_block"`
+		}
 		if err := json.Unmarshal(data, &event); err != nil {
 			return err
 		}
 
-		if event.ContentBlock.Type == "tool_use" {
+		if event.Block.Type == "tool_use" {
 			toolCall := &ToolCallDelta{
 				Index: event.Index,
-				ID:    event.ContentBlock.ID,
+				ID:    event.Block.ID,
 				Type:  "function",
 				Function: &FunctionCallDelta{
-					Name:      event.ContentBlock.Name,
+					Name:      event.Block.Name,
 					Arguments: "",
 				},
 			}
-			c.toolCallsByIndex[event.Index] = toolCall
+			// The opening input is usually {}. Send it only if the
+			// stream never supplies arguments for this call.
+			input := string(event.Block.Input)
+			if input == "" {
+				input = "{}"
+			}
+			c.pendingInput[event.Index] = input
 
 			if err := c.writeToolCallStart(event.Index, toolCall); err != nil {
 				return err
@@ -95,22 +113,24 @@ func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json
 			c.accumulatedText += event.Delta.Text
 
 		case "input_json_delta":
-			if toolCall, ok := c.toolCallsByIndex[event.Index]; ok {
-				arg := ""
-				if event.Delta.PartialJSON != nil {
-					arg = *event.Delta.PartialJSON
+			if _, ok := c.pendingInput[event.Index]; ok && event.Delta.PartialJSON != nil {
+				arg := *event.Delta.PartialJSON
+				if strings.TrimSpace(arg) != "" {
+					c.pendingInput[event.Index] = ""
 				}
-				deltaCall := &ToolCallDelta{
-					Index: event.Index,
-					Function: &FunctionCallDelta{
-						Arguments: arg,
-					},
-				}
-				if err := c.writer.WriteToolCallDelta(event.Index, deltaCall, nil, nil); err != nil {
-					return err
-				}
-				toolCall.Function.Arguments += arg
+				return c.writeArguments(event.Index, arg)
 			}
+		}
+
+	case EventContentBlockStop:
+		var event ContentBlockStopEvent
+		if err := json.Unmarshal(data, &event); err != nil {
+			return err
+		}
+		input := c.pendingInput[event.Index]
+		delete(c.pendingInput, event.Index)
+		if input != "" {
+			return c.writeArguments(event.Index, input)
 		}
 
 	case EventMessageDelta:
@@ -191,13 +211,7 @@ func (c *OpenAIStreamConverter) HandleGoogleChunk(chunk core.ParsedGoogleStreamC
 			return err
 		}
 		if args != "" {
-			argDelta := &ToolCallDelta{
-				Index: c.currentToolIndex,
-				Function: &FunctionCallDelta{
-					Arguments: args,
-				},
-			}
-			if err := c.writer.WriteToolCallDelta(c.currentToolIndex, argDelta, nil, nil); err != nil {
+			if err := c.writeArguments(c.currentToolIndex, args); err != nil {
 				return err
 			}
 		}
