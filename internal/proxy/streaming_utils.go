@@ -1,5 +1,7 @@
 package proxy
 
+import "math"
+
 // streaming_utils.go - Centralized utilities for streaming and format conversions
 
 // MapStopReasonToOpenAIFinishReason maps Anthropic stop reasons to OpenAI finish reasons
@@ -80,6 +82,22 @@ func anthropicStopReasonPriority(reason string) int {
 	}
 }
 
+// Messages separates cache reads and writes from ordinary input. OpenAI
+// includes both in the total. Ignore an inconsistent breakdown.
+func cacheTotal(read, write *int, limit int) (int, bool) {
+	total := 0
+	for _, count := range []*int{read, write} {
+		if count == nil {
+			continue
+		}
+		if *count < 0 || *count > limit-total {
+			return 0, false
+		}
+		total += *count
+	}
+	return total, true
+}
+
 // AnthropicUsageToOpenAI converts Anthropic usage to OpenAI format
 func AnthropicUsageToOpenAI(usage *AnthropicUsage) *OpenAIUsage {
 	if usage == nil {
@@ -88,13 +106,13 @@ func AnthropicUsageToOpenAI(usage *AnthropicUsage) *OpenAIUsage {
 	openAIUsage := &OpenAIUsage{
 		PromptTokens:     usage.InputTokens,
 		CompletionTokens: usage.OutputTokens,
-		TotalTokens:      usage.InputTokens + usage.OutputTokens,
 	}
-	if usage.CacheReadInputTokens > 0 {
-		openAIUsage.PromptTokensDetails = &OpenAITokenDetails{
-			CachedTokens: usage.CacheReadInputTokens,
-		}
+	read, write := usage.CacheReadInputTokens, usage.CacheCreationInputTokens
+	if total, ok := cacheTotal(read, write, math.MaxInt-usage.InputTokens); ok && (read != nil || write != nil) {
+		openAIUsage.PromptTokens += total
+		openAIUsage.PromptTokensDetails = &OpenAITokenDetails{CachedTokens: read, CacheWriteTokens: write}
 	}
+	openAIUsage.TotalTokens = openAIUsage.PromptTokens + usage.OutputTokens
 	if usage.OutputTokensDetails != nil {
 		openAIUsage.CompletionTokensDetails = &OpenAICompletionTokenDetails{
 			ReasoningTokens: usage.OutputTokensDetails.ThinkingTokens,
@@ -112,8 +130,12 @@ func OpenAIUsageToAnthropic(usage *OpenAIUsage) *AnthropicUsage {
 		InputTokens:  usage.PromptTokens,
 		OutputTokens: usage.CompletionTokens,
 	}
-	if usage.PromptTokensDetails != nil {
-		anthropicUsage.CacheReadInputTokens = usage.PromptTokensDetails.CachedTokens
+	if d := usage.PromptTokensDetails; d != nil {
+		if total, ok := cacheTotal(d.CachedTokens, d.CacheWriteTokens, usage.PromptTokens); ok {
+			anthropicUsage.InputTokens -= total
+			anthropicUsage.CacheReadInputTokens = d.CachedTokens
+			anthropicUsage.CacheCreationInputTokens = d.CacheWriteTokens
+		}
 	}
 	if usage.CompletionTokensDetails != nil {
 		anthropicUsage.OutputTokensDetails = &AnthropicOutputTokensDetails{

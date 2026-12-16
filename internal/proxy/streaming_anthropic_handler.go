@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"lmtools/internal/core"
 	"lmtools/internal/logger"
 	"net/http"
 	"sync"
@@ -33,6 +34,7 @@ type StreamingState struct {
 	BlockCount       int
 	AccumulatedText  string
 	InputTokens      int
+	chatDetails      *OpenAITokenDetails
 	OutputTokens     int
 	ClosedBlocks     map[int]bool
 	ParsedToolBlocks map[openAIStreamToolKey]int
@@ -283,13 +285,10 @@ func (h *AnthropicStreamHandler) sendIdlePingIfDue(interval time.Duration) (time
 // SendMessageDelta sends a message_delta event.
 func (h *AnthropicStreamHandler) SendMessageDelta(stopReason string, outputTokens int) error {
 	h.mu.Lock()
-	inputTokens := h.state.InputTokens
+	usage := OpenAIUsageToAnthropic(&OpenAIUsage{
+		PromptTokens: h.state.InputTokens, CompletionTokens: outputTokens, PromptTokensDetails: h.state.chatDetails,
+	})
 	h.mu.Unlock()
-
-	usage := &AnthropicUsage{
-		InputTokens:  inputTokens,
-		OutputTokens: outputTokens,
-	}
 	return h.SendEvent(EventMessageDelta, NewMessageDelta(stopReason, usage))
 }
 
@@ -396,14 +395,17 @@ func (h *AnthropicStreamHandler) SetUsage(inputTokens, outputTokens int) {
 	h.state.OutputTokens = outputTokens
 }
 
-func (h *AnthropicStreamHandler) SetParsedUsage(inputTokens, outputTokens *int) {
+func (h *AnthropicStreamHandler) setParsedUsage(usage core.ParsedStreamUsage) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if inputTokens != nil {
-		h.state.InputTokens = *inputTokens
+	if usage.InputTokens != nil {
+		h.state.InputTokens = *usage.InputTokens
 	}
-	if outputTokens != nil {
-		h.state.OutputTokens = *outputTokens
+	if usage.OutputTokens != nil {
+		h.state.OutputTokens = *usage.OutputTokens
+	}
+	if usage.InputDetails != nil {
+		h.state.chatDetails = usage.InputDetails
 	}
 }
 

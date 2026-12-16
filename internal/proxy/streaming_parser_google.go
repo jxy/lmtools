@@ -57,7 +57,7 @@ func (p *GoogleStreamParser) Parse(reader io.Reader) error {
 }
 
 func (p *GoogleStreamParser) processChunk(chunk core.ParsedGoogleStreamChunk) error {
-	p.handler.SetParsedUsage(chunk.Usage.InputTokens, chunk.Usage.OutputTokens)
+	p.handler.setParsedUsage(chunk.Usage)
 
 	for _, text := range chunk.TextParts {
 		if text != "" {

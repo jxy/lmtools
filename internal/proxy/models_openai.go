@@ -230,10 +230,7 @@ type OpenAIUsage struct {
 }
 
 // OpenAITokenDetails represents token accounting details for prompt tokens.
-type OpenAITokenDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
-	AudioTokens  int `json:"audio_tokens,omitempty"`
-}
+type OpenAITokenDetails = core.OpenAIInputDetails
 
 // OpenAICompletionTokenDetails represents token accounting details for completion tokens.
 type OpenAICompletionTokenDetails struct {

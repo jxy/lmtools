@@ -9,6 +9,7 @@ import (
 
 // ParsedStreamUsage captures token counts when providers include them in stream chunks.
 type ParsedStreamUsage struct {
+	InputDetails *OpenAIInputDetails
 	InputTokens  *int
 	OutputTokens *int
 	TotalTokens  *int
@@ -150,9 +151,10 @@ func ParseOpenAIStreamChunk(data []byte) (ParsedOpenAIStreamChunk, error) {
 
 	var raw struct {
 		Usage struct {
-			PromptTokens     *int `json:"prompt_tokens"`
-			CompletionTokens *int `json:"completion_tokens"`
-			TotalTokens      *int `json:"total_tokens"`
+			PromptTokens        *int                `json:"prompt_tokens"`
+			PromptTokensDetails *OpenAIInputDetails `json:"prompt_tokens_details"`
+			CompletionTokens    *int                `json:"completion_tokens"`
+			TotalTokens         *int                `json:"total_tokens"`
 		} `json:"usage"`
 		Choices []struct {
 			Index        int    `json:"index"`
@@ -185,6 +187,7 @@ func ParseOpenAIStreamChunk(data []byte) (ParsedOpenAIStreamChunk, error) {
 	parsed := ParsedOpenAIStreamChunk{
 		Usage: ParsedStreamUsage{
 			InputTokens:  raw.Usage.PromptTokens,
+			InputDetails: raw.Usage.PromptTokensDetails,
 			OutputTokens: raw.Usage.CompletionTokens,
 			TotalTokens:  raw.Usage.TotalTokens,
 		},

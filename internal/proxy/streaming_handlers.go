@@ -375,7 +375,7 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
 			}
 			if reported.Usage != nil {
-				handler.SetParsedUsage(reported.Usage.InputTokens, reported.Usage.OutputTokens)
+				handler.setParsedUsage(core.ParsedStreamUsage{InputTokens: reported.Usage.InputTokens, OutputTokens: reported.Usage.OutputTokens})
 			}
 			return handler.SendEvent(EventMessageDelta, data)
 

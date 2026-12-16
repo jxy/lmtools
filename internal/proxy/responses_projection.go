@@ -460,16 +460,7 @@ func anthropicUsageToResponsesUsage(resp *AnthropicResponse) *OpenAIResponsesUsa
 	if resp == nil || resp.Usage == nil {
 		return nil
 	}
-	inputTokens := resp.Usage.InputTokens
-	outputTokens := resp.Usage.OutputTokens
-	return &OpenAIResponsesUsage{
-		InputTokens:  inputTokens,
-		OutputTokens: outputTokens,
-		TotalTokens:  inputTokens + outputTokens,
-		InputTokensDetails: &OpenAIResponsesInputDetails{
-			CachedTokens: resp.Usage.CacheReadInputTokens,
-		},
-	}
+	return openAIUsageToResponsesUsage(AnthropicUsageToOpenAI(resp.Usage))
 }
 
 func openAIResponsesOutputText(output []OpenAIResponsesOutputItem) string {

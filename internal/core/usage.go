@@ -60,6 +60,14 @@ type usageEnvelope struct {
 	Response      json.RawMessage `json:"response"`
 }
 
+// OpenAIInputDetails holds the part of Chat or Responses input that
+// a gateway attributes to cache reads, cache writes or audio.
+type OpenAIInputDetails struct {
+	CachedTokens     *int `json:"cached_tokens,omitempty"`
+	CacheWriteTokens *int `json:"cache_write_tokens,omitempty"`
+	AudioTokens      int  `json:"audio_tokens,omitempty"`
+}
+
 // wireUsage is the union of the `usage` object spellings on the supported
 // wires. The key sets are disjoint — OpenAI Chat Completions counts
 // prompt/completion tokens, Anthropic and OpenAI Responses count input/output
@@ -79,16 +87,11 @@ type wireUsage struct {
 		Hour *int `json:"ephemeral_1h_input_tokens"`
 	} `json:"cache_creation"`
 
-	PromptTokensDetails struct {
-		CachedTokens *int `json:"cached_tokens"`
-	} `json:"prompt_tokens_details"`
+	PromptTokensDetails     OpenAIInputDetails `json:"prompt_tokens_details"`
 	CompletionTokensDetails struct {
 		ReasoningTokens *int `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
-	InputTokensDetails struct {
-		CachedTokens     *int `json:"cached_tokens"`
-		CacheWriteTokens *int `json:"cache_write_tokens"`
-	} `json:"input_tokens_details"`
+	InputTokensDetails  OpenAIInputDetails `json:"input_tokens_details"`
 	OutputTokensDetails struct {
 		ReasoningTokens *int `json:"reasoning_tokens"`
 		ThinkingTokens  *int `json:"thinking_tokens"`
@@ -149,7 +152,7 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 		OutputTokens:             firstReported(wire.OutputTokens, wire.CompletionTokens),
 		TotalTokens:              wire.TotalTokens,
 		CacheReadInputTokens:     firstReported(wire.CacheReadInputTokens, wire.PromptTokensDetails.CachedTokens, wire.InputTokensDetails.CachedTokens),
-		CacheCreationInputTokens: firstReported(wire.CacheCreationInputTokens, wire.InputTokensDetails.CacheWriteTokens),
+		CacheCreationInputTokens: firstReported(wire.CacheCreationInputTokens, wire.PromptTokensDetails.CacheWriteTokens, wire.InputTokensDetails.CacheWriteTokens),
 		ReasoningTokens: firstReported(
 			wire.CompletionTokensDetails.ReasoningTokens,
 			wire.OutputTokensDetails.ReasoningTokens,
@@ -168,7 +171,8 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 		usage.CacheCreationInputTokens = &total
 	}
 	usage.CacheReadIncluded = wire.CacheReadInputTokens == nil &&
-		(wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CacheWriteTokens != nil)
+		(wire.PromptTokensDetails.CachedTokens != nil || wire.PromptTokensDetails.CacheWriteTokens != nil ||
+			wire.InputTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CacheWriteTokens != nil)
 	usage.ReasoningIncluded = wire.CompletionTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ThinkingTokens != nil
 	if !usage.hasAny() {
 		return nil

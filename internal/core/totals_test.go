@@ -12,6 +12,7 @@ func TestTotalsRespectCacheScope(t *testing.T) {
 		{`{"usage":{"input_tokens":45,"input_tokens_details":{"cached_tokens":30},"output_tokens":8}}`, 45, 30, 0},
 		{`{"usage":{"input_tokens":6330,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":6327},"output_tokens":8}}`, 6330, 0, 6327},
 		{`{"response":{"usage":{"input_tokens":6389,"input_tokens_details":{"cached_tokens":6327,"cache_write_tokens":59},"output_tokens":8}}}`, 6389, 6327, 59},
+		{`{"usage":{"prompt_tokens":4126,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":4123},"completion_tokens":8}}`, 4126, 0, 4123},
 	} {
 		var total TokenTotals
 		total.Record(UsageFromPayload([]byte(tc.body)))

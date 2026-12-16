@@ -58,22 +58,6 @@ type responsesReasoningItemState struct {
 	SummaryStarted bool
 }
 
-type anthropicStreamMessageDeltaEvent struct {
-	Type  string                     `json:"type"`
-	Delta MessageDelta               `json:"delta"`
-	Usage *anthropicStreamUsageDelta `json:"usage,omitempty"`
-}
-
-type anthropicStreamUsageDelta struct {
-	InputTokens         *int                                `json:"input_tokens,omitempty"`
-	OutputTokens        *int                                `json:"output_tokens,omitempty"`
-	OutputTokensDetails *anthropicStreamOutputTokensDetails `json:"output_tokens_details,omitempty"`
-}
-
-type anthropicStreamOutputTokensDetails struct {
-	ThinkingTokens *int `json:"thinking_tokens,omitempty"`
-}
-
 // newResponsesStreamWriter emits OpenAI Responses-compatible SSE for converted
 // provider streams. It intentionally implements the subset that can be derived
 // from Anthropic, OpenAI chat-completions, and Google streams. Exact native
@@ -521,32 +505,23 @@ func (w *responsesStreamWriter) SetUsage(usage *OpenAIUsage) {
 	w.usage = openAIUsageToResponsesUsage(usage)
 }
 
-func (w *responsesStreamWriter) SetUsageCounts(inputTokens, outputTokens *int) {
-	if inputTokens == nil && outputTokens == nil {
+func (w *responsesStreamWriter) setParsedUsage(usage core.ParsedStreamUsage) {
+	if usage.InputTokens == nil && usage.OutputTokens == nil && usage.InputDetails == nil {
 		return
 	}
 	if w.usage == nil {
 		w.usage = &OpenAIResponsesUsage{}
 	}
-	if inputTokens != nil {
-		w.usage.InputTokens = *inputTokens
+	if usage.InputTokens != nil {
+		w.usage.InputTokens = *usage.InputTokens
 	}
-	if outputTokens != nil {
-		w.usage.OutputTokens = *outputTokens
+	if usage.OutputTokens != nil {
+		w.usage.OutputTokens = *usage.OutputTokens
+	}
+	if usage.InputDetails != nil {
+		w.usage.InputTokensDetails = usage.InputDetails
 	}
 	w.usage.TotalTokens = w.usage.InputTokens + w.usage.OutputTokens
-}
-
-// SetReasoningTokens records the reasoning (thinking) token count in the output
-// token details, allocating the usage structures as needed.
-func (w *responsesStreamWriter) SetReasoningTokens(reasoningTokens int) {
-	if w.usage == nil {
-		w.usage = &OpenAIResponsesUsage{}
-	}
-	if w.usage.OutputTokensDetails == nil {
-		w.usage.OutputTokensDetails = &OpenAIResponsesOutputDetails{}
-	}
-	w.usage.OutputTokensDetails.ReasoningTokens = reasoningTokens
 }
 
 func (w *responsesStreamWriter) Finish(finishReason string) (*OpenAIResponsesResponse, error) {
@@ -835,6 +810,7 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 		name   string
 		input  string
 	}
+	var usage *AnthropicUsage
 	customToolBlocks := make(map[int]*pendingCustomToolBlock)
 	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
 		warnAnthropicStreamEventFields(ctx, currentEvent, data, false)
@@ -845,7 +821,8 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 				return err
 			}
 			writer.serviceTier = evt.Message.ServiceTier
-			writer.SetUsage(AnthropicUsageToOpenAI(evt.Message.Usage))
+			usage = evt.Message.Usage
+			writer.SetUsage(AnthropicUsageToOpenAI(usage))
 		case EventContentBlockStart:
 			var evt ContentBlockStartEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
@@ -898,19 +875,16 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 				return writer.CloseReasoningBlock(evt.Index, "completed")
 			}
 		case EventMessageDelta:
-			var evt anthropicStreamMessageDeltaEvent
+			// Decode into the preceding usage so an output-only delta retains the input counts.
+			evt := MessageDeltaEvent{Usage: usage}
 			if err := json.Unmarshal(data, &evt); err != nil {
 				return err
 			}
 			if evt.Delta.StopReason != "" {
 				finishReason = MapStopReasonToOpenAIFinishReason(evt.Delta.StopReason)
 			}
-			if evt.Usage != nil {
-				writer.SetUsageCounts(evt.Usage.InputTokens, evt.Usage.OutputTokens)
-				if evt.Usage.OutputTokensDetails != nil && evt.Usage.OutputTokensDetails.ThinkingTokens != nil {
-					writer.SetReasoningTokens(*evt.Usage.OutputTokensDetails.ThinkingTokens)
-				}
-			}
+			usage = evt.Usage
+			writer.SetUsage(AnthropicUsageToOpenAI(usage))
 		case EventError:
 			var evt ErrorEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
@@ -954,7 +928,7 @@ func (s *Server) convertOpenAIChatStreamToResponses(ctx context.Context, body io
 		if err != nil {
 			return "", err
 		}
-		writer.SetUsageCounts(parsed.Usage.InputTokens, parsed.Usage.OutputTokens)
+		writer.setParsedUsage(parsed.Usage)
 		for _, choice := range parsed.Choices {
 			if reasoning, ok := core.OpenAIChatReasoning(choice.ReasoningContent, choice.Reasoning); ok {
 				thinking := chatReasoningThinkingBlock(reasoning)
@@ -1126,7 +1100,7 @@ func (s *Server) convertGoogleStreamToResponses(ctx context.Context, body io.Rea
 		if err != nil {
 			return err
 		}
-		writer.SetUsageCounts(parsed.Usage.InputTokens, parsed.Usage.OutputTokens)
+		writer.setParsedUsage(parsed.Usage)
 		for _, text := range parsed.TextParts {
 			if err := writer.WriteTextDelta(text); err != nil {
 				return err

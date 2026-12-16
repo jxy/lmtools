@@ -17,6 +17,7 @@ type OpenAIStreamConverter struct {
 	ctx              context.Context
 	lastFinishReason string
 	lastUsage        *OpenAIUsage
+	anthropicUsage   *AnthropicUsage
 }
 
 // NewOpenAIStreamConverter creates a new converter.
@@ -59,7 +60,11 @@ func (c *OpenAIStreamConverter) writeArguments(index int, arguments string) erro
 func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json.RawMessage) error {
 	switch eventType {
 	case EventMessageStart:
-		return nil
+		var event MessageStartEvent
+		if err := json.Unmarshal(data, &event); err != nil {
+			return err
+		}
+		c.anthropicUsage = event.Message.Usage
 
 	case EventContentBlockStart:
 		var event struct {
@@ -134,7 +139,8 @@ func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json
 		}
 
 	case EventMessageDelta:
-		var event MessageDeltaEvent
+		// Reuse the opening usage for counts omitted from this delta.
+		event := MessageDeltaEvent{Usage: c.anthropicUsage}
 		if err := json.Unmarshal(data, &event); err != nil {
 			return err
 		}
@@ -142,9 +148,7 @@ func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json
 		if event.Delta.StopReason != "" {
 			c.lastFinishReason = MapStopReasonToOpenAIFinishReason(event.Delta.StopReason)
 		}
-		if event.Usage != nil {
-			c.lastUsage = AnthropicUsageToOpenAI(event.Usage)
-		}
+		c.anthropicUsage = event.Usage
 
 	case EventMessageStop:
 		finish := c.lastFinishReason
@@ -156,7 +160,7 @@ func (c *OpenAIStreamConverter) HandleAnthropicEvent(eventType string, data json
 				return err
 			}
 		}
-		return c.writer.WriteFinish(finish, c.lastUsage)
+		return c.writer.WriteFinish(finish, AnthropicUsageToOpenAI(c.anthropicUsage))
 
 	case EventError:
 		var event ErrorEvent

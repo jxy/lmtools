@@ -24,6 +24,7 @@
     "event": "message_delta",
     "stop_reason": "tool_use",
     "usage": {
+      "cache_read_input_tokens": 0,
       "input_tokens": 1144,
       "output_tokens": 60
     }

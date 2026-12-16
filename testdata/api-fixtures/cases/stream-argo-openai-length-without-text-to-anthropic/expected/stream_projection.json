@@ -8,6 +8,7 @@
     "event": "message_delta",
     "stop_reason": "max_tokens",
     "usage": {
+      "cache_read_input_tokens": 0,
       "input_tokens": 53,
       "output_tokens": 30
     }

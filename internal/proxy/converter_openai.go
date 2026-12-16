@@ -61,12 +61,7 @@ func ConvertOpenAIToAnthropicWithToolNameRegistry(resp *OpenAIResponse, original
 		Role:        core.RoleAssistant,
 		ServiceTier: resp.ServiceTier,
 	}
-	if resp.Usage != nil {
-		anthResp.Usage = &AnthropicUsage{
-			InputTokens:  resp.Usage.PromptTokens,
-			OutputTokens: resp.Usage.CompletionTokens,
-		}
-	}
+	anthResp.Usage = OpenAIUsageToAnthropic(resp.Usage)
 
 	// Convert message content
 	content := []AnthropicContentBlock{}

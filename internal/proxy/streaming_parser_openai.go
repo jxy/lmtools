@@ -104,7 +104,7 @@ func (p *OpenAIStreamParser) processChunk(chunk core.ParsedOpenAIStreamChunk) er
 		return nil
 	}
 
-	p.handler.SetParsedUsage(chunk.Usage.InputTokens, chunk.Usage.OutputTokens)
+	p.handler.setParsedUsage(chunk.Usage)
 	choices := chunk.Choices
 	for _, choice := range choices {
 		if err := p.processChoice(choice); err != nil {

@@ -185,3 +185,51 @@ func TestMessagesJSONKeepsReportedUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestConvertedStreamCountsIncludeCachedInput(t *testing.T) {
+	for _, path := range []string{"/v1/chat/completions", "/v1/responses"} {
+		server := newAnthropicStreamTestServer(t, anthropicStream(startMessage, `{"output_tokens":9}`))
+		req := map[string]any{"model": "claude-test", "stream": true}
+		count := `"input_tokens":1812`
+		if path == "/v1/chat/completions" {
+			req["stream_options"] = map[string]any{"include_usage": true}
+			req["messages"] = []map[string]any{{"role": "user", "content": "hi"}}
+			count = `"prompt_tokens":1812`
+		} else {
+			req["input"] = "hi"
+		}
+		status, body := requestJSONStatus(t, server, http.MethodPost, path, req)
+		for _, want := range []string{count, `"cached_tokens":512`, `"cache_write_tokens":100`, `"total_tokens":1821`} {
+			if status != 200 || !strings.Contains(string(body), want) {
+				t.Fatalf("%s missing %s: %d %s", path, want, status, body)
+			}
+		}
+	}
+}
+
+func TestChatCacheBreakdownRoundTrip(t *testing.T) {
+	for _, raw := range []string{
+		`{"cached_tokens":0,"cache_write_tokens":4123}`,
+		`{"cached_tokens":4123,"cache_write_tokens":0}`,
+		`{"cached_tokens":4000,"cache_write_tokens":123}`,
+	} {
+		var details OpenAITokenDetails
+		if err := json.Unmarshal([]byte(raw), &details); err != nil {
+			t.Fatal(err)
+		}
+		messages := OpenAIUsageToAnthropic(&OpenAIUsage{PromptTokens: 4126, CompletionTokens: 4, PromptTokensDetails: &details})
+		if messages.InputTokens != 3 {
+			t.Fatal(messages)
+		}
+		responses := openAIUsageToResponsesUsage(AnthropicUsageToOpenAI(messages))
+		got, err := json.Marshal(responses.InputTokensDetails)
+		if err != nil || string(got) != raw || responses.InputTokens != 4126 || responses.TotalTokens != 4130 {
+			t.Fatalf("cache details %s, usage %+v, err %v", got, responses, err)
+		}
+	}
+	read := 101
+	bad := OpenAIUsageToAnthropic(&OpenAIUsage{PromptTokens: 100, PromptTokensDetails: &OpenAITokenDetails{CachedTokens: &read}})
+	if bad.InputTokens != 100 || bad.CacheReadInputTokens != nil {
+		t.Fatal(bad)
+	}
+}

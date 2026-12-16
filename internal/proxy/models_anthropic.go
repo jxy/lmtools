@@ -272,8 +272,8 @@ type AnthropicResponse struct {
 type AnthropicUsage struct {
 	InputTokens              int                           `json:"input_tokens"`
 	OutputTokens             int                           `json:"output_tokens"`
-	CacheCreationInputTokens int                           `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens     int                           `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens *int                          `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     *int                          `json:"cache_read_input_tokens,omitempty"`
 	CacheCreation            interface{}                   `json:"cache_creation,omitempty"`
 	OutputTokensDetails      *AnthropicOutputTokensDetails `json:"output_tokens_details,omitempty"`
 	ServerToolUse            interface{}                   `json:"server_tool_use,omitempty"`

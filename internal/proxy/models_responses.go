@@ -110,9 +110,7 @@ type OpenAIResponsesUsage struct {
 	OutputTokensDetails *OpenAIResponsesOutputDetails `json:"output_tokens_details,omitempty"`
 }
 
-type OpenAIResponsesInputDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
-}
+type OpenAIResponsesInputDetails = core.OpenAIInputDetails
 
 type OpenAIResponsesOutputDetails struct {
 	ReasoningTokens int `json:"reasoning_tokens,omitempty"`
@@ -127,9 +125,7 @@ func (u *OpenAIResponsesUsage) toOpenAIUsage() *OpenAIUsage {
 		CompletionTokens: u.OutputTokens,
 		TotalTokens:      u.TotalTokens,
 	}
-	if u.InputTokensDetails != nil {
-		usage.PromptTokensDetails = &OpenAITokenDetails{CachedTokens: u.InputTokensDetails.CachedTokens}
-	}
+	usage.PromptTokensDetails = u.InputTokensDetails
 	if u.OutputTokensDetails != nil {
 		usage.CompletionTokensDetails = &OpenAICompletionTokenDetails{ReasoningTokens: u.OutputTokensDetails.ReasoningTokens}
 	}
@@ -145,9 +141,7 @@ func openAIUsageToResponsesUsage(usage *OpenAIUsage) *OpenAIResponsesUsage {
 		OutputTokens: usage.CompletionTokens,
 		TotalTokens:  usage.TotalTokens,
 	}
-	if usage.PromptTokensDetails != nil {
-		result.InputTokensDetails = &OpenAIResponsesInputDetails{CachedTokens: usage.PromptTokensDetails.CachedTokens}
-	}
+	result.InputTokensDetails = usage.PromptTokensDetails
 	if usage.CompletionTokensDetails != nil {
 		result.OutputTokensDetails = &OpenAIResponsesOutputDetails{ReasoningTokens: usage.CompletionTokensDetails.ReasoningTokens}
 	}
