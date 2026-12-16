@@ -112,9 +112,11 @@ lmc -argo-user "$USER" -image screenshot.png </dev/null
 
 For structured output, choose `-json` for a JSON object or `-json-schema`
 for a schema accepted by the model. The schema file must contain a JSON
-object. The provider enforces the schema. `lmc` checks the syntax of the
-returned JSON, so scripts should check the exit status even if streamed
-bytes have already arrived.
+object. `lmc` checks JSON syntax. Schema enforcement depends on the
+provider and the route. For example, Argo Claude can return valid JSON
+that omits a required field. Check the exit status even if streamed bytes
+have already arrived, and validate the result against the schema before
+using it.
 
 ```sh
 echo 'Return a JSON object with a "title" for this report.' | lmc -argo-user "$USER" -json
