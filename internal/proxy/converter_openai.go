@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"lmtools/internal/constants"
 	"lmtools/internal/core"
 	"strings"
 	"time"
@@ -213,12 +212,6 @@ func ConvertOpenAIRequestToAnthropic(ctx context.Context, req *OpenAIRequest) (*
 			typed.Metadata = map[string]interface{}{}
 		}
 		typed.Metadata["user_id"] = req.SafetyIdentifier
-	}
-	if req.StreamOptions != nil && req.StreamOptions.IncludeUsage {
-		if typed.Metadata == nil {
-			typed.Metadata = map[string]interface{}{}
-		}
-		typed.Metadata[constants.IncludeUsageKey] = true
 	}
 	return TypedToAnthropicRequest(typed, req.Model)
 }

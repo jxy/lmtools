@@ -9,7 +9,7 @@
 // - No conditional inclusion based on request parameters
 //
 // OpenAI Format:
-// - Usage is ONLY included when constants.IncludeUsageKey is true
+// - Usage is ONLY included when stream_options.include_usage is true
 // - Usage appears in a separate chunk AFTER the finish_reason chunk
 // - Intermediate chunks have explicit "usage: null"
 // - The usage chunk appears before the [DONE] marker

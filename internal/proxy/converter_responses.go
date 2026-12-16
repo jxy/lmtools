@@ -42,12 +42,6 @@ func OpenAIResponsesRequestToTyped(ctx context.Context, req *OpenAIResponsesRequ
 		}
 		typed.Metadata["user_id"] = req.SafetyIdentifier
 	}
-	if req.StreamOptions != nil && req.StreamOptions.IncludeUsage {
-		if typed.Metadata == nil {
-			typed.Metadata = map[string]interface{}{}
-		}
-		typed.Metadata[constants.IncludeUsageKey] = true
-	}
 	if req.Instructions != nil {
 		typed.Developer = responsesInstructionText(ctx, req.Instructions)
 	}

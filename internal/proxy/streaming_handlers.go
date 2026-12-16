@@ -729,21 +729,6 @@ func (s *Server) simulateOpenAIStreamFromArgo(ctx context.Context, anthReq *Anth
 		return err
 	}
 
-	// Usage Streaming Implementation:
-	//
-	// OpenAI format requires special handling for usage information:
-	// 1. Check if constants.IncludeUsageKey is true (via Anthropic metadata)
-	// 2. If false (default): No usage chunk is sent
-	// 3. If true: Send usage as a separate chunk after finish_reason
-	//
-	// The metadata key constants.IncludeUsageKey is used to pass this
-	// OpenAI-specific option through the Anthropic request format.
-	//
-	// Note: Intermediate chunks have explicit "usage: null" due to the
-	// OpenAIStreamChunk.Usage field being a pointer without omitempty tag.
-	// This matches OpenAI's behavior where usage is always present in the schema.
-	// The include_usage flag is now set when creating the writer in handlers_openai.go
-
 	// Map stop reason to finish reason
 	finishReason := MapStopReasonToOpenAIFinishReason(anthResp.StopReason)
 

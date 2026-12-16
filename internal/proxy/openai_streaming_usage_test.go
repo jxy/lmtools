@@ -41,7 +41,6 @@ func TestSimulateOpenAIStreamIncludeUsage_TextOnly(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx := context.Background()
 
-	// Anthropic-style request with include_usage flag via metadata
 	anthReq := &AnthropicRequest{
 		Model:  "gpt-4",
 		Stream: true,
@@ -50,11 +49,9 @@ func TestSimulateOpenAIStreamIncludeUsage_TextOnly(t *testing.T) {
 			Content: json.RawMessage(`"Say hi"`),
 		}},
 		MaxTokens: 64,
-		Metadata:  map[string]interface{}{constants.IncludeUsageKey: true},
 	}
 
-	// Create writer with include_usage option based on metadata
-	writer, err := NewOpenAIStreamWriter(recorder, "gpt-4", ctx, WithIncludeUsage(includeUsageFromMetadata(anthReq)))
+	writer, err := NewOpenAIStreamWriter(recorder, "gpt-4", ctx, WithIncludeUsage(true))
 	if err != nil {
 		t.Fatalf("Failed to create OpenAI stream writer: %v", err)
 	}
@@ -162,7 +159,6 @@ func TestSimulateOpenAIStreamIncludeUsage_ToolCalls(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx := context.Background()
 
-	// Anthropic-style request with include_usage flag via metadata
 	anthReq := &AnthropicRequest{
 		Model:  "gpt-4",
 		Stream: true,
@@ -171,7 +167,6 @@ func TestSimulateOpenAIStreamIncludeUsage_ToolCalls(t *testing.T) {
 			Content: json.RawMessage(`"Use tool"`),
 		}},
 		MaxTokens: 64,
-		Metadata:  map[string]interface{}{constants.IncludeUsageKey: true},
 		Tools: []AnthropicTool{{
 			Name:        "test_tool",
 			Description: "test",
@@ -179,8 +174,7 @@ func TestSimulateOpenAIStreamIncludeUsage_ToolCalls(t *testing.T) {
 		}},
 	}
 
-	// Create writer with include_usage option based on metadata
-	writer, err := NewOpenAIStreamWriter(recorder, "gpt-4", ctx, WithIncludeUsage(includeUsageFromMetadata(anthReq)))
+	writer, err := NewOpenAIStreamWriter(recorder, "gpt-4", ctx, WithIncludeUsage(true))
 	if err != nil {
 		t.Fatalf("Failed to create OpenAI stream writer: %v", err)
 	}
@@ -245,5 +239,25 @@ func TestSimulateOpenAIStreamIncludeUsage_ToolCalls(t *testing.T) {
 	}
 	if usageFinalIdx <= finishIdx || doneIdx <= usageFinalIdx {
 		t.Errorf("Expected final usage after finish_reason and before [DONE]; got indices usageFinal=%d finish=%d done=%d", usageFinalIdx, finishIdx, doneIdx)
+	}
+}
+
+func TestConvertedChatUsageOption(t *testing.T) {
+	upstream := anthropicStreamPreamble + anthropicTextDeltaEvent("answer") +
+		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":11}}\n\n" +
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	for _, include := range []bool{false, true} {
+		req := map[string]any{
+			"model": "claudeopus4", "stream": true,
+			"messages": []map[string]string{{"role": "user", "content": "hi"}},
+		}
+		if include {
+			req["stream_options"] = map[string]bool{"include_usage": true}
+		}
+		status, body := requestJSONStatus(t, newArgoStreamTestServer(t, upstream), http.MethodPost, "/v1/chat/completions", req)
+		if status != http.StatusOK || strings.Contains(string(body), `"completion_tokens":11`) != include || !strings.Contains(string(body), OpenAIDoneMarker) {
+			t.Fatalf("include usage %t: %d %s", include, status, body)
+		}
 	}
 }

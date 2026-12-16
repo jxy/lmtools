@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	"encoding/json"
-	"lmtools/internal/constants"
 	"lmtools/internal/core"
 	"testing"
 )
@@ -170,8 +169,8 @@ func TestOpenAIToAnthropicConvertsDeveloperEffortAndStructuredOutput(t *testing.
 	if got.Metadata["user_id"] != "end-user" || got.ServiceTier != "standard_only" {
 		t.Fatalf("metadata/service tier not converted: metadata=%v service_tier=%q", got.Metadata, got.ServiceTier)
 	}
-	if got.Metadata[constants.IncludeUsageKey] != true {
-		t.Fatalf("stream include_usage metadata not converted: metadata=%v", got.Metadata)
+	if len(got.Metadata) != 1 {
+		t.Fatalf("stream options leaked into provider metadata: %v", got.Metadata)
 	}
 }
 

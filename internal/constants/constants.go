@@ -26,10 +26,6 @@ const (
 	// DefaultPingInterval is the default interval for sending ping events during streaming
 	// This is set to 15 seconds for production use to avoid excessive network traffic
 	DefaultPingInterval = 15 // seconds
-
-	// IncludeUsageKey is the metadata key for requesting usage information in streaming responses
-	// Used in OpenAI-compatible streaming to include token usage in the final chunk
-	IncludeUsageKey = "stream_options.include_usage"
 )
 
 // HTTP Request/Response size limits
