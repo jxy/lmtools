@@ -110,6 +110,7 @@ func wrapBackendResponseLifecycleLog(ctx context.Context, requestName, method, e
 	}
 	if stream {
 		resp.Body = &backendStreamLogReadCloser{
+			request:    resp.Request,
 			ReadCloser: resp.Body,
 			ctx:        ctx,
 			name:       requestName,
@@ -177,6 +178,7 @@ func (r *backendNonStreamLogReadCloser) log() {
 }
 
 type backendStreamLogReadCloser struct {
+	request *http.Request
 	io.ReadCloser
 	ctx      context.Context
 	name     string

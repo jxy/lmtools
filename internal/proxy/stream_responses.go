@@ -920,6 +920,9 @@ func (s *Server) convertOpenAIChatStreamToResponses(ctx context.Context, body io
 			seenDone = true
 			break
 		}
+		if err := checkStreamError(body, "", data); err != nil {
+			return "", err
+		}
 		if err := core.ParseOpenAIStreamErrorChunk([]byte(data)); err != nil {
 			return "", err
 		}

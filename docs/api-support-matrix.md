@@ -530,4 +530,7 @@ cache counts are already included in the input. The log retains the
 reported cache lifetime split, Chat `prompt_tokens_details.cache_write_tokens`
 and Responses `input_tokens_details.cache_write_tokens`. It excludes raw prompts, tool payloads,
 authentication headers and provider error text from attempt records.
-Other diagnostics, especially DEBUG logs, can contain sensitive data.
+When an HTTP error or a recognized JSON or stream error echoes the
+credential used for that request, the proxy withholds the details. This
+also covers failed events in a stream whose HTTP status was 200.
+DEBUG wire logs can contain the original credentials and payloads.

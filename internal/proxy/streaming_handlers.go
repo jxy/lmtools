@@ -50,6 +50,9 @@ func consumeSSEStream(reader io.Reader, onData func(event string, data json.RawM
 		dataLines = dataLines[:0]
 		event := currentEvent
 		currentEvent = ""
+		if err := checkStreamError(reader, event, data); err != nil {
+			return err
+		}
 		return onData(event, json.RawMessage(data))
 	}
 

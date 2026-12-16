@@ -172,3 +172,29 @@ func TestProviderErrorBody(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialEchoAfterSuccessfulHTTPStatus(t *testing.T) {
+	req, err := http.NewRequest("POST", "https://provider.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetProviderHeaders(req, "openai", "fixture&key")
+	resp := &http.Response{StatusCode: http.StatusOK, Request: req}
+	for _, data := range []string{
+		`{"error":{"message":"fixture&key"}}`,
+		`{"type":"response.failed","response":{"error":{"message":"fi\u0078ture&key"}}}`,
+		`{"\u0065rror":"fixture&key"}`,
+	} {
+		if !ProviderErrorEvent(req, "", data) || string(ProviderErrorBody(resp, []byte(data))) == data {
+			t.Fatal("missed provider error")
+		}
+	}
+	for _, data := range []string{`{"error":null,"text":"fixture&key"}`, `{"error":{"message":"quota"}}`} {
+		if ProviderErrorEvent(req, "", data) || string(ProviderErrorBody(resp, []byte(data))) != data {
+			t.Fatal("changed unrelated data")
+		}
+	}
+	if !ProviderErrorEvent(req, "error", `{"message":"fixture\u0026key"}`) {
+		t.Fatal("missed explicit error event")
+	}
+}

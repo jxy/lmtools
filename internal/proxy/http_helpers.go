@@ -232,6 +232,14 @@ func writeSSEDataLines(payload *strings.Builder, data string) {
 	}
 }
 
+// Check the full event before parsing, logging or forwarding its data.
+func checkStreamError(reader io.Reader, event, data string) error {
+	if stream, ok := reader.(*backendStreamLogReadCloser); ok && auth.ProviderErrorEvent(stream.request, event, data) {
+		return fmt.Errorf("provider error details withheld")
+	}
+	return nil
+}
+
 func consumeSSERecords(reader io.Reader, onRecord func(sseRecord) error) error {
 	scanner := NewSSEScanner(reader)
 	var record sseRecord
@@ -242,6 +250,9 @@ func consumeSSERecords(reader io.Reader, onRecord func(sseRecord) error) error {
 		}
 		current := record
 		record = sseRecord{}
+		if err := checkStreamError(reader, current.event(), current.data()); err != nil {
+			return err
+		}
 		return onRecord(current)
 	}
 

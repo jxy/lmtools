@@ -61,6 +61,9 @@ func (p *OpenAIStreamParser) Parse(reader io.Reader) error {
 				return p.finishPending("end_turn")
 			}
 
+			if err := checkStreamError(reader, "", data); err != nil {
+				return err
+			}
 			warnUnknownFields(p.handler.ctx, []byte(data), OpenAIStreamChunk{}, "OpenAI stream chunk")
 			parsed, err := core.ParseOpenAIStreamChunk([]byte(data))
 			if err != nil {

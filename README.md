@@ -596,6 +596,10 @@ contains that label followed by JSON. Group by `request_id` within a proxy
 process and sort by `attempt`. The [attempt fields](docs/api-support-matrix.md#provider-attempts)
 include timing, completion, and token counts when available.
 
+The proxy withholds provider errors that echo the request credential,
+including errors reported during a stream. Keep DEBUG logs private.
+They include the original HTTP traffic.
+
 ### apiproxy flags
 
 Connection flags, including `-chat-completions`, are shared with `lmc`.

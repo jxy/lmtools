@@ -135,32 +135,65 @@ func ProviderRedirect(req *http.Request, via []*http.Request) error {
 // from this exact request. Key rotation may already have replaced it.
 // Preserve unrelated provider bodies byte for byte.
 func ProviderErrorBody(resp *http.Response, body []byte) []byte {
-	if resp.Request == nil || resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if resp.Request == nil {
 		return body
 	}
-	h := resp.Request.Header
+	failed := resp.StatusCode < 200 || resp.StatusCode >= 300
+	if (failed || providerFailure(body)) && echoesCredential(resp.Request.Header, body) {
+		return []byte(`{"error":{"message":"Provider error details withheld"}}`)
+	}
+	return body
+}
+
+// ProviderErrorEvent detects credential echoes in a failed stream event.
+// Inspect only failures. Successful model text can legitimately name a user.
+func ProviderErrorEvent(req *http.Request, event, data string) bool {
+	if req == nil {
+		return false
+	}
+	if event != "error" && event != "response.failed" && !providerFailure([]byte(data)) {
+		return false
+	}
+	return echoesCredential(req.Header, []byte(data))
+}
+
+func providerFailure(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"error"`)) && !bytes.Contains(body, []byte(`"response.failed"`)) &&
+		!bytes.Contains(body, []byte(`"failed"`)) && !bytes.Contains(body, []byte(`\u`)) {
+		return false
+	}
+	var msg struct {
+		Type, Status string
+		Error        json.RawMessage
+	}
+	if json.Unmarshal(body, &msg) != nil {
+		return false
+	}
+	return msg.Type == "error" || msg.Type == "response.failed" || msg.Status == "failed" || len(msg.Error) > 0 && string(msg.Error) != "null"
+}
+
+func echoesCredential(h http.Header, body []byte) bool {
 	bearer, _ := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
 	keys := [...]string{bearer, h.Get("X-Api-Key"), h.Get("X-Goog-Api-Key")}
 	if keys == [3]string{} {
-		return body
+		return false
 	}
-	const withheld = `{"error":{"message":"Provider error details withheld"}}`
 	for _, key := range keys {
 		if key != "" && bytes.Contains(body, []byte(key)) {
-			return []byte(withheld)
+			return true
 		}
 	}
 	// A JSON sender can escape any character, including ordinary letters.
 	// Only inspect decoded strings when there are escapes to resolve.
 	if bytes.IndexByte(body, '\\') < 0 {
-		return body
+		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return body
+			return false
 		}
 		s, ok := tok.(string)
 		if !ok {
@@ -168,7 +201,7 @@ func ProviderErrorBody(resp *http.Response, body []byte) []byte {
 		}
 		for _, key := range keys {
 			if key != "" && strings.Contains(s, key) {
-				return []byte(withheld)
+				return true
 			}
 		}
 	}
