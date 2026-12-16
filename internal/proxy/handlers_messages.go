@@ -42,6 +42,18 @@ func (s *Server) parseAnthropicTokenCountRequest(r *http.Request) (*AnthropicTok
 	return &req, nil
 }
 
+func statelessMessages(req *AnthropicRequest) bool {
+	if req.Container != "" || len(req.MCPServers) > 0 {
+		return false
+	}
+	for _, tool := range req.Tools {
+		if tool.Type != "" && tool.Type != "custom" {
+			return false
+		}
+	}
+	return true
+}
+
 // handleMessages processes the main messages endpoint
 func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -57,6 +69,10 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Errorf("Failed to parse request: %s", err)
 		s.sendAnthropicRequestError(w, err)
+		return
+	}
+	if s.config.ClientAPI != "" && !statelessMessages(anthReq) {
+		s.sendAnthropicError(w, "permission_error", "server resources are disabled", http.StatusForbidden)
 		return
 	}
 	info := endpointRequestInfo{

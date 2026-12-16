@@ -23,6 +23,26 @@ func (s *Server) parseOpenAIResponsesRequest(r *http.Request) (*OpenAIResponsesR
 	return &req, body, nil
 }
 
+// Accept inline history and local tools. Reject shared server state.
+func statelessResponse(req *OpenAIResponsesRequest) bool {
+	if req.PreviousResponseID != "" || req.Conversation != nil || req.Prompt != nil ||
+		responsesBackgroundRequested(req) || (req.Store != nil && *req.Store) {
+		return false
+	}
+	items, _ := req.Input.([]any)
+	for _, raw := range items {
+		if item, ok := raw.(map[string]any); ok && item["type"] == "item_reference" {
+			return false
+		}
+	}
+	for _, tool := range req.Tools {
+		if tool["type"] != "function" && tool["type"] != "custom" {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleOpenAIResponses(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.From(ctx)
@@ -38,6 +58,13 @@ func (s *Server) handleOpenAIResponses(w http.ResponseWriter, r *http.Request) {
 		log.Errorf("Failed to parse request: %s", err)
 		s.sendOpenAIRequestError(w, err)
 		return
+	}
+	if s.config.ClientAPI != "" {
+		if !statelessResponse(responsesReq) {
+			s.sendOpenAIError(w, ErrTypeInvalidRequest, "stored responses and server resources are disabled", "permission_error", http.StatusForbidden)
+			return
+		}
+		responsesReq.Store = new(bool)
 	}
 	loggedTools := responsesRequestTools(responsesReq)
 	info := endpointRequestInfo{

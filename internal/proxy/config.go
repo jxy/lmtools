@@ -12,6 +12,7 @@ type ProviderKeySet = auth.ProviderKeySet
 
 // Config holds the configuration for the API proxy
 type Config struct {
+	ClientAPI         string
 	RequireSSHForward bool
 	LogAttempts       bool
 	ProviderKeySet    auth.ProviderKeySet

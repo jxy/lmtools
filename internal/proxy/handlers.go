@@ -6,10 +6,28 @@ import (
 	"strings"
 )
 
+// A restricted key has no access to provider or local session management.
+func clientPathAllowed(api, path string) bool {
+	switch path {
+	case "/api/v1/models/", "/v1/models":
+		return true
+	case "/v1/messages", "/v1/messages/count_tokens":
+		return api == "messages"
+	case "/v1/responses":
+		return api == "responses"
+	}
+	return false
+}
+
 // ServeHTTP implements http.Handler
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.From(ctx)
+
+	if s.config != nil && s.config.ClientAPI != "" && !clientPathAllowed(s.config.ClientAPI, r.URL.Path) {
+		http.Error(w, "endpoint not available to this client", http.StatusForbidden)
+		return
+	}
 
 	if r.URL.Path == "/v1/conversations" || strings.HasPrefix(r.URL.Path, "/v1/conversations/") {
 		s.handleOpenAIConversations(w, r)

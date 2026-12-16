@@ -606,6 +606,7 @@ Connection flags, including `-chat-completions`, are shared with `lmc`.
 | `-host ADDRESS` | Bind to this address (default `127.0.0.1`). |
 | `-port N` | Listen on this port (default `8082`). Use `0` to choose a free port and report it at INFO. |
 | `-client-key-file FILE` | Require a separate key for all incoming requests. Read once at startup. |
+| `-client-api API` | Limit clients to `messages` or `responses` and model discovery. Blocks stored response and conversation operations. |
 | `-require-ssh-forward` | Before sending a provider request on a new connection, use `lsof` to verify that the peer on `127.0.0.1` is your SSH process. |
 | `-model-map REGEX=MODEL_NAME` | Add an ordered model mapping. Repeat for more rules. |
 | `-sessions-dir DIR` | Store converted Responses and conversations here. Give each proxy process its own directory, separate from `lmc`. |

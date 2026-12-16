@@ -60,6 +60,7 @@ Server Options:
   -host string               Host to bind the server to (default: "127.0.0.1")
   -port int                  Port to bind (0 selects a free port, default: 8082)
   -client-key-file string    Require this separate key for incoming requests
+  -client-api string         Restrict clients to stateless messages or responses and model discovery
   -require-ssh-forward       Verify the operator owns the SSH peer on each provider connection
   -sessions-dir string       Stateful Responses API sessions directory
                             (default: ~/.apiproxy/sessions)
@@ -132,6 +133,7 @@ type commandLine struct {
 	host              string
 	port              int
 	clientKeyFile     string
+	clientAPI         string
 	requireSSHForward bool
 
 	// Configuration
@@ -156,6 +158,13 @@ func registerFlags(fs *flag.FlagSet, c *commandLine) {
 	fs.StringVar(&c.host, "host", "127.0.0.1", "Host to bind the server to")
 	fs.IntVar(&c.port, "port", 8082, "Port to bind the server to")
 
+	fs.Func("client-api", "Restrict clients to messages or responses", func(api string) error {
+		if api != "messages" && api != "responses" {
+			return fmt.Errorf("expected messages or responses")
+		}
+		c.clientAPI = api
+		return nil
+	})
 	fs.BoolVar(&c.requireSSHForward, "require-ssh-forward", false, "Require a loopback SSH peer owned by this user")
 	fs.Func("client-key-file", "Require a separate client key on incoming requests", func(path string) error {
 		if strings.TrimSpace(path) == "" {
@@ -224,6 +233,7 @@ func main() {
 
 	// Create configuration from flags
 	config := &proxy.Config{
+		ClientAPI:               cl.clientAPI,
 		RequireSSHForward:       cl.requireSSHForward,
 		ProviderKeySet:          providerKeys,
 		KeyFile:                 keyFile,

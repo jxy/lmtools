@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"lmtools/internal/logger"
+	"strings"
 )
 
 // responsesEncryptedStateRemoval records the two kinds of input item recovery
@@ -23,13 +24,12 @@ func (r responsesEncryptedStateRemoval) total() int {
 	return r.ReasoningItems + r.CompactionItems
 }
 
-// prepareResponsesPassthroughRequestBody applies the two opt-in/request-specific
-// mutations direct Responses passthrough permits. They share one decode and
-// re-encode so a mapped recovery request does not duplicate another body-sized
-// allocation. Requests needing neither mutation retain their original bytes.
+// Share a single raw-field decode for model mapping, client restrictions
+// and encrypted reasoning recovery. Otherwise preserve the original bytes.
 func (s *Server) prepareResponsesPassthroughRequestBody(ctx context.Context, body []byte, mappedModel string, rewriteModel bool) ([]byte, error) {
 	stripEncryptedState := s != nil && s.config != nil && s.config.StripEncryptedReasoning
-	if !rewriteModel && !stripEncryptedState {
+	restricted := s != nil && s.config != nil && s.config.ClientAPI != ""
+	if !rewriteModel && !stripEncryptedState && !restricted {
 		return body, nil
 	}
 
@@ -39,7 +39,18 @@ func (s *Server) prepareResponsesPassthroughRequestBody(ctx context.Context, bod
 	}
 
 	changed := false
-	if rewriteModel {
+	if restricted {
+		// Do not let a differently cased copy of a field shadow the
+		// value decoded into the typed request.
+		for key := range request {
+			switch strings.ToLower(key) {
+			case "store", "previous_response_id", "conversation", "prompt", "background", "model":
+				delete(request, key)
+			}
+		}
+		request["store"] = json.RawMessage("false")
+	}
+	if rewriteModel || restricted {
 		encodedModel, err := json.Marshal(mappedModel)
 		if err != nil {
 			return nil, fmt.Errorf("encode mapped Responses model: %w", err)

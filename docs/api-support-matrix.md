@@ -483,6 +483,15 @@ request cases such as `openai-stream`, `anthropic-stream`, `google-stream`, and
 
 Add new cases under `testdata/api-fixtures/` when expanding request or response handling.
 
+## Restricted clients
+
+`-client-api messages` permits the model catalog, Messages and its token
+counter. `-client-api responses` permits the catalog and foreground Responses
+creation with `store: false`. Restricted Responses reject previous response,
+conversation, prompt and item references, background execution and hosted
+tools. These restrictions apply to every client of that listener. Use a
+separate listener for clients that need shared state.
+
 ## SSH forwards
 
 With `-require-ssh-forward`, use a provider URL on `127.0.0.1`. Each new

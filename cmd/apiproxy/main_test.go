@@ -189,6 +189,19 @@ func writeApiproxyTestKeyFile(t *testing.T, key string) string {
 	return path
 }
 
+func TestClientAPIRequiresKnownName(t *testing.T) {
+	for _, api := range []string{"", "chat", "Messages", "responses", "messages"} {
+		var c commandLine
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		registerFlags(fs, &c)
+		err := fs.Set("client-api", api)
+		valid := api == "messages" || api == "responses"
+		if (err == nil) != valid || valid && c.clientAPI != api {
+			t.Errorf("client API %q: %v", api, err)
+		}
+	}
+}
+
 func TestClientKeyOptionRequiresAPath(t *testing.T) {
 	for _, value := range []string{"", "   ", "key-file"} {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
