@@ -325,11 +325,15 @@ func (a *attemptBody) metadata(data []byte, event string, now time.Time) {
 	} else if m.Type != "" && event != m.Type && r.Wire == "messages" {
 		r.Failure = "invalid_event"
 	}
+	hasError := len(m.Error) > 0 && string(m.Error) != "null"
+	served := r.Status >= 200 && r.Status < 300 && !hasError && event != "error" && event != "response.failed"
 	for _, entry := range []*attemptMetadata{&m.attemptMetadata, m.Message, m.Response} {
 		if entry == nil {
 			continue
 		}
-		if entry.Model != "" {
+		// The observer sees the original body before HTTP error filtering.
+		// Do not turn a rejected request's free text into logged metadata.
+		if served && entry.Model != "" {
 			r.ServedModel = entry.Model
 		}
 		r.Usage = mergeUsage(r.Usage, entry.Usage)
@@ -358,7 +362,7 @@ func (a *attemptBody) metadata(data []byte, event string, now time.Time) {
 	case "end_turn", "tool_use", "pause_turn", "stop_sequence", "refusal", "model_context_window_exceeded", "max_tokens":
 		r.StopReason = m.StopReason
 	}
-	if len(m.Error) > 0 && string(m.Error) != "null" {
+	if hasError {
 		event = "error"
 	}
 	if !r.Stream {

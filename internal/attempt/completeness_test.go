@@ -40,3 +40,22 @@ func TestMessageStartIsNotFinalOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorMetadataKeepsCountsOnly(t *testing.T) {
+	const failure = `{"model":"private","usage":{"input_tokens":9}}`
+	for _, tc := range []struct {
+		status int
+		event  string
+	}{{401, ""}, {200, "error"}, {200, "response.failed"}} {
+		a := attemptBody{record: Record{Status: tc.status}}
+		a.metadata([]byte(failure), tc.event, time.Now())
+		if a.record.ServedModel != "" || a.record.Usage["input_tokens"] != int64(9) {
+			t.Fatal(tc, a.record)
+		}
+	}
+	a := attemptBody{record: Record{Status: 200}}
+	a.metadata([]byte(`{"model":"verified","error":null}`), "", time.Now())
+	if a.record.ServedModel != "verified" {
+		t.Fatal("lost successful model identity")
+	}
+}

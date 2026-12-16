@@ -491,7 +491,7 @@ upstream attempt.
 | `request_id`, `attempt` | Proxy request counter and the send number within that request. Both start at one. |
 | `body_sha256`, `body_bytes` | Hash and length of the incoming request body before conversion. Identical bodies can belong to different requests. |
 | `route`, `provider`, `upstream_path`, `wire` | Incoming path, backend, upstream path without the query and the provider protocol. |
-| `model`, `served_model` | Requested model and the name reported upstream when available. |
+| `model`, `served_model` | Requested model and the name reported by a successful upstream reply or event. Error bodies cannot supply the served name. |
 | `status`, `stream`, `terminal`, `stop_reason`, `failure` | HTTP status (zero before headers), stream mode, terminal event, recognized Messages stop reason and failure category. A 200 can still end in a stream error. |
 | `started`, `first_byte`, `last_byte`, `ended` | Start, first and last response body reads with data, and completion or failure. Missing byte times are null. |
 | `duration_ns`, `first_content_ns`, `last_content_ns`, `max_content_gap_ns`, `content_events` | Elapsed time, first and last content offsets from start, longest interval between content events and their count. Timing fields ending in `_ns` use nanoseconds. Pings and comments contribute no content. Absent offsets and gaps are null. |

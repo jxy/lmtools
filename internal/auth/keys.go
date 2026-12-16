@@ -140,20 +140,38 @@ func ProviderErrorBody(resp *http.Response, body []byte) []byte {
 	}
 	h := resp.Request.Header
 	bearer, _ := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
-	for _, key := range []string{bearer, h.Get("X-Api-Key"), h.Get("X-Goog-Api-Key")} {
-		if key == "" {
-			continue
-		}
-		found := bytes.Contains(body, []byte(key))
-		if !found && bytes.IndexByte(body, '\\') >= 0 {
-			quoted, _ := json.Marshal(key)
-			found = bytes.Contains(body, quoted[1:len(quoted)-1])
-		}
-		if found {
-			return []byte(`{"error":{"message":"Provider error details withheld"}}`)
+	keys := [...]string{bearer, h.Get("X-Api-Key"), h.Get("X-Goog-Api-Key")}
+	if keys == [3]string{} {
+		return body
+	}
+	const withheld = `{"error":{"message":"Provider error details withheld"}}`
+	for _, key := range keys {
+		if key != "" && bytes.Contains(body, []byte(key)) {
+			return []byte(withheld)
 		}
 	}
-	return body
+	// A JSON sender can escape any character, including ordinary letters.
+	// Only inspect decoded strings when there are escapes to resolve.
+	if bytes.IndexByte(body, '\\') < 0 {
+		return body
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return body
+		}
+		s, ok := tok.(string)
+		if !ok {
+			continue
+		}
+		for _, key := range keys {
+			if key != "" && strings.Contains(s, key) {
+				return []byte(withheld)
+			}
+		}
+	}
 }
 
 // SetProviderHeaders sets authentication and required headers for a provider

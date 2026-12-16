@@ -157,7 +157,7 @@ func TestProviderErrorBody(t *testing.T) {
 		}
 		SetProviderHeaders(req, provider, "fixture&key")
 		resp := &http.Response{StatusCode: 401, Request: req}
-		for _, body := range []string{"refused fixture&key", `{"error":"refused fixture\u0026key"}`} {
+		for _, body := range []string{"refused fixture&key", `{"error":"refused fixture\u0026key"}`, `{"error":{"message":"refused fi\u0078ture&key"}}`} {
 			if got := string(ProviderErrorBody(resp, []byte(body))); got != `{"error":{"message":"Provider error details withheld"}}` {
 				t.Error(provider, "error exposed credential")
 			}
