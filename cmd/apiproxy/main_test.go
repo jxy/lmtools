@@ -188,3 +188,16 @@ func writeApiproxyTestKeyFile(t *testing.T, key string) string {
 	}
 	return path
 }
+
+func TestClientKeyOptionRequiresAPath(t *testing.T) {
+	for _, value := range []string{"", "   ", "key-file"} {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		fs.SetOutput(&bytes.Buffer{})
+		var c commandLine
+		registerFlags(fs, &c)
+		err := fs.Parse([]string{"-client-key-file", value})
+		if (err == nil) != (value == "key-file") {
+			t.Fatalf("value %q: %v", value, err)
+		}
+	}
+}

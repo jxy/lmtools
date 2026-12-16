@@ -154,7 +154,13 @@ func registerFlags(fs *flag.FlagSet, c *commandLine) {
 	fs.StringVar(&c.host, "host", "127.0.0.1", "Host to bind the server to")
 	fs.IntVar(&c.port, "port", 8082, "Port to bind the server to")
 
-	fs.StringVar(&c.clientKeyFile, "client-key-file", "", "Require a separate client key on incoming requests")
+	fs.Func("client-key-file", "Require a separate client key on incoming requests", func(path string) error {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("expected a client key file path")
+		}
+		c.clientKeyFile = path
+		return nil
+	})
 
 	// Configuration flags
 	providerconfig.RegisterFlags(fs, &c.providerOpts, providerconfig.Defaults{Provider: constants.ProviderArgo})

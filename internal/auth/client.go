@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // RequireClientKey consumes incoming credentials before the proxy's
@@ -23,6 +24,12 @@ func RequireClientKey(next http.Handler, key string) http.Handler {
 			ok = ok && len(bearer) == 1 && strings.EqualFold(scheme, "Bearer") && match(value)
 		}
 		if !ok {
+			// An HTTP/1 client may still be waiting to send the body.
+			// Avoid a blocking drain before delivering the rejection.
+			if r.ProtoMajor == 1 && r.ContentLength != 0 {
+				w.Header().Set("Connection", "close")
+				_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+			}
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "invalid client credential", http.StatusUnauthorized)
 			return
