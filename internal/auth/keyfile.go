@@ -10,9 +10,8 @@ import (
 // replaced by rename, as alcfauth writes it, counts as changed even when its
 // size and time match.
 type KeyFile struct {
-	provider string
-	path     string
-	warn     func(error)
+	path string
+	warn func(error)
 
 	mu      sync.Mutex
 	info    os.FileInfo
@@ -23,15 +22,15 @@ type KeyFile struct {
 // OpenKeyFile reads the key in path for provider. warn, which may be nil,
 // hears why a later read failed.
 func OpenKeyFile(provider, path string, warn func(error)) (*KeyFile, error) {
-	info, err := os.Stat(path)
+	value, info, err := readKeyFile(path, false)
 	if err != nil {
 		return nil, err
 	}
-	key, err := LoadProviderKeyFile(provider, path)
+	key, err := NewProviderKey(provider, value)
 	if err != nil {
 		return nil, err
 	}
-	return &KeyFile{provider: provider, path: path, warn: warn, info: info, key: key}, nil
+	return &KeyFile{path: path, warn: warn, info: info, key: key}, nil
 }
 
 // Key returns the key, reading the file again first when it changed since the
@@ -52,9 +51,9 @@ func (k *KeyFile) Key() ProviderKey {
 	if err == nil && sameFileVersion(k.info, info) {
 		return k.key
 	}
-	var key ProviderKey
+	var value string
 	if err == nil {
-		key, err = LoadProviderKeyFile(k.provider, k.path)
+		value, info, err = readKeyFile(k.path, true)
 	}
 	if err != nil {
 		if !k.failing && k.warn != nil {
@@ -63,7 +62,7 @@ func (k *KeyFile) Key() ProviderKey {
 		k.failing = true
 		return k.key
 	}
-	k.key, k.info, k.failing = key, info, false
+	k.key.Value, k.info, k.failing = value, info, false
 	return k.key
 }
 

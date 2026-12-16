@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -106,5 +107,48 @@ func TestKeyFileConsumesPipeOnlyOnce(t *testing.T) {
 		if k.Key().Value != "fixture" {
 			t.Fatal("lost credential")
 		}
+	}
+}
+
+func TestBoundedKeyRotation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "credential")
+	write := func(s string) {
+		t.Helper()
+		next := filepath.Join(dir, "next")
+		if err := os.WriteFile(next, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(next, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("initial\n")
+	warnings := 0
+	file, err := OpenKeyFile("argo", path, func(err error) {
+		if strings.Contains(err.Error(), "sensitive") {
+			t.Fatal("credential in warning")
+		}
+		warnings++
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"sensitive\nsecond", "sensitive\x00value", "sensitive\tvalue", strings.Repeat("x", 65537)} {
+		write(value)
+		if _, err = ReadKeyFile(path); err == nil {
+			t.Error("accepted invalid credential")
+		}
+		if file.Key().Value != "initial" {
+			t.Error("bad reload replaced valid credential")
+		}
+	}
+	write("new")
+	if file.Key().Value != "new" || warnings != 1 {
+		t.Fatal("wrong reload or warning count", warnings)
+	}
+	write(strings.Repeat("y", 65536))
+	if got, err := ReadKeyFile(path); err != nil || len(got) != 65536 {
+		t.Fatal("boundary", err)
 	}
 }

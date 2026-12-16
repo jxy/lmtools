@@ -354,7 +354,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | Flag | Effect |
 | --- | --- |
 | `-provider NAME` | Choose `argo` (default), `openai`, `anthropic`, or `google`. |
-| `-api-key-file FILE` | Read the provider's credential from a file. |
+| `-api-key-file FILE` | Read one provider credential from a file of at most 64 KiB. |
 | `-argo-user USER` | Supply an Argo user or key. |
 | `-provider-url URL` | Override the selected provider's API URL. |
 | `-models-url URL` | Set a separate URL for model discovery. |

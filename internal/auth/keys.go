@@ -3,11 +3,13 @@ package auth
 import (
 	stdErrors "errors"
 	"fmt"
+	"io"
 	"lmtools/internal/constants"
 	"lmtools/internal/errors"
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 )
 
 type ProviderKey struct {
@@ -24,22 +26,44 @@ type ProviderKeySet struct {
 
 // ReadKeyFile reads an API key from a file and returns it trimmed
 func ReadKeyFile(path string) (string, error) {
+	key, _, err := readKeyFile(path, false)
+	return key, err
+}
+
+// Return metadata for the same descriptor as the credential. A rename
+// during a read must not associate the key with another file's version.
+func readKeyFile(path string, reload bool) (string, os.FileInfo, error) {
 	if path == "" {
-		return "", errors.WrapError("validate API key file", stdErrors.New("no API key file specified"))
+		return "", nil, errors.WrapError("validate API key file", stdErrors.New("no API key file specified"))
 	}
-
-	data, err := os.ReadFile(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", errors.WrapError("read API key file", err)
+		return "", nil, errors.WrapError("read API key file", err)
 	}
-
-	// Trim whitespace and newlines
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", nil, err
+	}
+	if !info.Mode().IsRegular() && (reload || info.Mode()&os.ModeNamedPipe == 0) {
+		return "", nil, fmt.Errorf("invalid API key file type")
+	}
+	const limit = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", nil, errors.WrapError("read API key file", err)
+	}
+	if len(data) > limit {
+		return "", nil, fmt.Errorf("API key file exceeds %d bytes", limit)
+	}
 	key := strings.TrimSpace(string(data))
 	if key == "" {
-		return "", errors.WrapError("validate API key", fmt.Errorf("API key file %s is empty or contains only whitespace", path))
+		return "", nil, errors.WrapError("validate API key", fmt.Errorf("API key file %s is empty or contains only whitespace", path))
 	}
-
-	return key, nil
+	if strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return "", nil, fmt.Errorf("API key contains control characters")
+	}
+	return key, info, nil
 }
 
 func NewProviderKey(provider, value string) (ProviderKey, error) {
