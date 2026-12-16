@@ -502,7 +502,7 @@ or a terminal snapshot, that event sets the content time. A snapshot
 after streamed content leaves the last content time at the last delta.
 
 Messages cache reads and writes are additional input. Chat and Responses
-cached counts are already included in the input. The log retains the
-reported cache lifetime split. It excludes raw prompts, tool payloads,
+cache counts are already included in the input. The log retains the
+reported cache lifetime split and Responses `input_tokens_details.cache_write_tokens`. It excludes raw prompts, tool payloads,
 authentication headers and provider error text from attempt records.
 Other diagnostics, especially DEBUG logs, can contain sensitive data.

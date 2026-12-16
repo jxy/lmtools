@@ -510,7 +510,7 @@ func mergeCounts(dst map[string]any, data json.RawMessage, top bool) map[string]
 		var value any
 		switch key {
 		case "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens", "thinking_tokens", "reasoning_tokens",
+			"prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens", "cache_write_tokens", "thinking_tokens", "reasoning_tokens",
 			"ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens", "promptTokenCount", "candidatesTokenCount",
 			"cachedContentTokenCount", "totalTokenCount", "thoughtsTokenCount", "audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens":
 			var count *int64

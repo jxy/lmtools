@@ -59,3 +59,12 @@ func TestErrorMetadataKeepsCountsOnly(t *testing.T) {
 		t.Fatal("lost successful model identity")
 	}
 }
+
+func TestResponsesCacheWritesInAttempts(t *testing.T) {
+	a := attemptBody{record: Record{Status: 200, Wire: "responses", Stream: true}}
+	a.metadata([]byte(`{"response":{"usage":{"input_tokens":6190,"output_tokens":107,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":6144,"unrelated":123}}}}`), "response.completed", time.Now())
+	details, _ := a.record.Usage["input_tokens_details"].(map[string]any)
+	if len(details) != 2 || details["cache_write_tokens"] != int64(6144) || details["cached_tokens"] != int64(0) {
+		t.Fatal(a.record.Usage)
+	}
+}

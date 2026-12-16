@@ -86,7 +86,8 @@ type wireUsage struct {
 		ReasoningTokens *int `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
 	InputTokensDetails struct {
-		CachedTokens *int `json:"cached_tokens"`
+		CachedTokens     *int `json:"cached_tokens"`
+		CacheWriteTokens *int `json:"cache_write_tokens"`
 	} `json:"input_tokens_details"`
 	OutputTokensDetails struct {
 		ReasoningTokens *int `json:"reasoning_tokens"`
@@ -148,7 +149,7 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 		OutputTokens:             firstReported(wire.OutputTokens, wire.CompletionTokens),
 		TotalTokens:              wire.TotalTokens,
 		CacheReadInputTokens:     firstReported(wire.CacheReadInputTokens, wire.PromptTokensDetails.CachedTokens, wire.InputTokensDetails.CachedTokens),
-		CacheCreationInputTokens: wire.CacheCreationInputTokens,
+		CacheCreationInputTokens: firstReported(wire.CacheCreationInputTokens, wire.InputTokensDetails.CacheWriteTokens),
 		ReasoningTokens: firstReported(
 			wire.CompletionTokensDetails.ReasoningTokens,
 			wire.OutputTokensDetails.ReasoningTokens,
@@ -166,7 +167,8 @@ func usageFromWireObject(raw json.RawMessage) *Usage {
 		}
 		usage.CacheCreationInputTokens = &total
 	}
-	usage.CacheReadIncluded = wire.CacheReadInputTokens == nil && (wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil)
+	usage.CacheReadIncluded = wire.CacheReadInputTokens == nil &&
+		(wire.PromptTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CachedTokens != nil || wire.InputTokensDetails.CacheWriteTokens != nil)
 	usage.ReasoningIncluded = wire.CompletionTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ReasoningTokens != nil || wire.OutputTokensDetails.ThinkingTokens != nil
 	if !usage.hasAny() {
 		return nil
@@ -248,7 +250,7 @@ func (u *Usage) MergedWith(next *Usage) *Usage {
 	merged.CacheReadInputTokens = firstReported(next.CacheReadInputTokens, u.CacheReadInputTokens)
 	merged.CacheCreationInputTokens = firstReported(next.CacheCreationInputTokens, u.CacheCreationInputTokens)
 	merged.ReasoningTokens = firstReported(next.ReasoningTokens, u.ReasoningTokens)
-	if next.CacheReadInputTokens != nil {
+	if next.CacheReadInputTokens != nil || next.CacheCreationInputTokens != nil {
 		merged.CacheReadIncluded = next.CacheReadIncluded
 	}
 	if next.ReasoningTokens != nil {
