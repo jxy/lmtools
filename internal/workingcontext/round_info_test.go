@@ -23,3 +23,23 @@ func TestProjectedRoundLineReflectsOnlyNewWindow(t *testing.T) {
 		t.Fatal("later reply changed round line")
 	}
 }
+
+func TestCarriedLegacyRoundPrefix(t *testing.T) {
+	const stored = "[lmc] round 4 of 5 | context about 90000 of 100000 tokens | sent 600000"
+	raw := []core.TypedMessage{
+		core.NewTextMessage("user", "question"),
+		{Role: "assistant", Blocks: []core.Block{core.ToolUseBlock{ID: "1", Name: "read"}}},
+		{Role: "user", Blocks: []core.Block{core.ToolResultBlock{ToolUseID: "1", Content: "text"}, core.TextBlock{Host: "round", Text: stored}}},
+	}
+	cp := contextstate.Checkpoint{Count: len(raw), Continue: true, Handoff: "summary"}
+	engine := Engine{ExtraTokens: 128}
+	raw = append(raw, core.NewTextMessage("assistant", "later signed reply"))
+	msgs := engine.projection(raw, cp)
+	batch := msgs[len(msgs)-2]
+	got := batch.Blocks[len(batch.Blocks)-1].(core.TextBlock)
+	// The prior client persisted the pre-cut line but sent this projected one.
+	const want = "[lmc] round 4 of 5 | context about 378 of 100000 tokens | sent 600000"
+	if got.Text != want || raw[2].Blocks[1].(core.TextBlock).Text != stored {
+		t.Fatalf("carried line = %q, want %q", got.Text, want)
+	}
+}

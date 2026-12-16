@@ -3,6 +3,8 @@ package workingcontext
 import (
 	"lmtools/internal/core"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 func RoundFeedback(opts core.RequestOptions, bodyBytes, round int, reply core.Response, results []core.ToolResult) core.RoundInfo {
@@ -19,7 +21,7 @@ func RoundFeedback(opts core.RequestOptions, bodyBytes, round int, reply core.Re
 }
 
 // Only estimate through the carried batch. Later turns must leave
-// the prefix intact. Legacy lines have no structured data to refresh.
+// the prefix intact, including for replies with signed thinking.
 func restoreRoundLine(msgs, raw []core.TypedMessage, end, extra int) []core.TypedMessage {
 	batch := len(msgs) - len(raw) + end - 1
 	if batch < 0 || batch >= len(msgs) {
@@ -35,7 +37,22 @@ func restoreRoundLine(msgs, raw []core.TypedMessage, end, extra int) []core.Type
 			r.Context = estimate(msgs[:batch+1], extra)
 			line = r.Block()
 		}
-		msgs[batch].Blocks = append(msgs[batch].Blocks, line)
+		m := &msgs[batch]
+		m.Blocks = append(m.Blocks, line)
+		if line.Round == nil {
+			// Older clients saved the estimate before the cut, then sized the
+			// projected prefix three times with the line itself included.
+			const marker = " | context about "
+			head, tail, ok := strings.Cut(line.Text, marker)
+			if _, suffix, found := strings.Cut(tail, " "); ok && found {
+				base := estimate(msgs[:batch], extra)
+				for range 3 {
+					n := addEstimatedTokens(base, size(*m))
+					line.Text = head + marker + strconv.Itoa(n) + " " + suffix
+					m.Blocks[len(m.Blocks)-1] = line
+				}
+			}
+		}
 		break
 	}
 	return msgs
