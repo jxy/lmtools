@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"bytes"
+	"encoding/json"
 	stdErrors "errors"
 	"fmt"
 	"io"
@@ -127,6 +129,31 @@ func ProviderRedirect(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	return nil
+}
+
+// ProviderErrorBody suppresses an HTTP error that echoes a credential
+// from this exact request. Key rotation may already have replaced it.
+// Preserve unrelated provider bodies byte for byte.
+func ProviderErrorBody(resp *http.Response, body []byte) []byte {
+	if resp.Request == nil || resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return body
+	}
+	h := resp.Request.Header
+	bearer, _ := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
+	for _, key := range []string{bearer, h.Get("X-Api-Key"), h.Get("X-Goog-Api-Key")} {
+		if key == "" {
+			continue
+		}
+		found := bytes.Contains(body, []byte(key))
+		if !found && bytes.IndexByte(body, '\\') >= 0 {
+			quoted, _ := json.Marshal(key)
+			found = bytes.Contains(body, quoted[1:len(quoted)-1])
+		}
+		if found {
+			return []byte(`{"error":{"message":"Provider error details withheld"}}`)
+		}
+	}
+	return body
 }
 
 // SetProviderHeaders sets authentication and required headers for a provider

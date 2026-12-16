@@ -933,7 +933,7 @@ func fetchModelCatalog(ctx context.Context, cfg config.Config, logDir string) ([
 		if err != nil {
 			return nil, errors.WrapError("fetch models", fmt.Errorf("HTTP %d (failed to read body: %v)", resp.StatusCode, err))
 		}
-		return nil, errors.WrapError("fetch models", errors.NewHTTPError(resp.StatusCode, string(body)))
+		return nil, errors.WrapError("fetch models", errors.NewHTTPError(resp.StatusCode, string(auth.ProviderErrorBody(resp, body))))
 	}
 
 	// Read response with size limit

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"lmtools/internal/auth"
 	"lmtools/internal/constants"
 	"lmtools/internal/limitio"
 	"lmtools/internal/logger"
@@ -29,16 +30,18 @@ func (s *Server) readResponseBody(resp *http.Response) ([]byte, error) {
 	if maxSize <= 0 {
 		maxSize = constants.DefaultMaxResponseBodySize
 	}
-	return limitio.ReadLimitedWithKind(resp.Body, maxSize, "response body")
+	body, err := limitio.ReadLimitedWithKind(resp.Body, maxSize, "response body")
+	return auth.ProviderErrorBody(resp, body), err
 }
 
 // readErrorBody reads error response with fixed 10KB limit
 // This is specifically for error responses where we want a smaller limit
 func (s *Server) readErrorBody(resp *http.Response) ([]byte, error) {
-	return limitio.ReadLimitedWithKind(resp.Body, constants.MaxErrorResponseSize, "error response")
+	body, err := limitio.ReadLimitedWithKind(resp.Body, constants.MaxErrorResponseSize, "error response")
+	return auth.ProviderErrorBody(resp, body), err
 }
 
-// readDirectProviderResponse reads a non-stream provider response and forwards provider errors unchanged.
+// readDirectProviderResponse reads a non-stream provider response and forwards provider errors after checking for echoed credentials.
 func (s *Server) readDirectProviderResponse(ctx context.Context, w http.ResponseWriter, resp *http.Response, provider, responseName string) ([]byte, bool) {
 	body, err := s.readResponseBody(resp)
 	if err != nil {

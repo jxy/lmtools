@@ -148,3 +148,27 @@ func TestSetRequestHeadersAsksForUncompressedStreams(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderErrorBody(t *testing.T) {
+	for _, provider := range []string{"anthropic", "openai", "argo", "google"} {
+		req, err := http.NewRequest("POST", "https://provider.invalid", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		SetProviderHeaders(req, provider, "fixture&key")
+		resp := &http.Response{StatusCode: 401, Request: req}
+		for _, body := range []string{"refused fixture&key", `{"error":"refused fixture\u0026key"}`} {
+			if got := string(ProviderErrorBody(resp, []byte(body))); got != `{"error":{"message":"Provider error details withheld"}}` {
+				t.Error(provider, "error exposed credential")
+			}
+		}
+		const ordinary = `{"error":"invalid request"}`
+		if got := string(ProviderErrorBody(resp, []byte(ordinary))); got != ordinary {
+			t.Error(provider, "ordinary error changed")
+		}
+		resp.StatusCode = 200
+		if got := string(ProviderErrorBody(resp, []byte("fixture&key"))); got != "fixture&key" {
+			t.Error(provider, "successful reply changed")
+		}
+	}
+}

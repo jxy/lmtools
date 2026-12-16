@@ -247,7 +247,7 @@ func HandleResponseWithOptions(ctx context.Context, cfg RequestOptions, resp *ht
 		if err != nil {
 			errorData = []byte("failed to read error response")
 		}
-		return Response{}, errors.NewHTTPError(resp.StatusCode, string(errorData))
+		return Response{}, errors.NewHTTPError(resp.StatusCode, string(auth.ProviderErrorBody(resp, errorData)))
 	}
 
 	var response Response
