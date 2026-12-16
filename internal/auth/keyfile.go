@@ -40,7 +40,15 @@ func OpenKeyFile(provider, path string, warn func(error)) (*KeyFile, error) {
 func (k *KeyFile) Key() ProviderKey {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	// A stream such as /dev/stdin was consumed at startup. Its size can
+	// change just by reading it, and opening it again may block.
+	if !k.info.Mode().IsRegular() {
+		return k.key
+	}
 	info, err := os.Stat(k.path)
+	if err == nil && !info.Mode().IsRegular() {
+		err = os.ErrInvalid
+	}
 	if err == nil && sameFileVersion(k.info, info) {
 		return k.key
 	}

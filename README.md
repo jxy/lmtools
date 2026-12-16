@@ -521,7 +521,8 @@ Anthropic Messages, select a model advertising that API and pass
 
 All four commands take `-cache FILE` and `-key-file FILE`. If you move the
 key, pass that path to `-api-key-file`. A running `lmc` reads it for each
-request and `apiproxy` reloads it when it changes. The watch reports refreshes
+request and `apiproxy` reloads regular files when they change. A pipe supplied
+as `-api-key-file /dev/stdin` to `apiproxy` is read once at startup. The watch reports refreshes
 on stderr. If it exits requesting a new login, run `alcfauth login` and
 restart the watch. [Background services and proxy setup](docs/alcf-inference.md) ·
 [ALCF service guide](https://docs.alcf.anl.gov/services/inference-endpoints/)
