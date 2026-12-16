@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stdErrors "errors"
 	"fmt"
+	"lmtools/internal/auth"
 	lmerrors "lmtools/internal/errors"
 	"net/http"
 	"strings"
@@ -593,6 +594,6 @@ func BuildAndSendFollowupRequest(ctx context.Context, cfg RequestOptions, execCf
 	}
 
 	// Fallback to direct HTTP client if no sender provided
-	client := &http.Client{}
+	client := &http.Client{CheckRedirect: auth.ProviderRedirect}
 	return client.Do(req)
 }

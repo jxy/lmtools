@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"lmtools/internal/auth"
 	"lmtools/internal/limitio"
 	"net/http"
 	"sync"
@@ -62,8 +63,9 @@ func newClient(opts clientOptions) *Client {
 	}
 	return &Client{
 		client: &http.Client{
-			Timeout:   opts.timeout,
-			Transport: transport,
+			CheckRedirect: auth.ProviderRedirect,
+			Timeout:       opts.timeout,
+			Transport:     transport,
 		},
 		maxRetries:        opts.maxRetries,
 		useDefaultRetries: opts.useDefaultRetries,

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"lmtools/internal/auth"
 	"lmtools/internal/config"
 	"lmtools/internal/constants"
 	"lmtools/internal/core"
@@ -917,7 +918,7 @@ func fetchModelCatalog(ctx context.Context, cfg config.Config, logDir string) ([
 	}
 
 	// Make request
-	client := &http.Client{Timeout: cfg.Timeout}
+	client := &http.Client{Timeout: cfg.Timeout, CheckRedirect: auth.ProviderRedirect}
 	logWireHTTPRequest(ctx, req, nil)
 	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {

@@ -560,6 +560,10 @@ apiproxy -provider google -api-key-file ~/.google-key
 
 ### Provider routing
 
+`apiproxy` and `lmc` follow provider redirects only within the same scheme,
+host and port. If a provider moves to a different address, configure its
+new URL directly.
+
 `-model-map REGEX=MODEL_NAME` lets clients use a name of their choosing.
 Rules run in command line order. The first match supplies the upstream
 model. An unmatched name goes to the configured provider as given.

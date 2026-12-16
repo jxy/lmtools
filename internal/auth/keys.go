@@ -91,6 +91,20 @@ func (s ProviderKeySet) KeyForProvider(provider string) string {
 	}
 }
 
+// ProviderRedirect keeps prompts and credentials (including custom key
+// headers) on the configured origin. Return the original redirect response
+// to the caller if the destination is outside that boundary.
+func ProviderRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return stdErrors.New("stopped after 10 redirects")
+	}
+	origin := via[0].URL
+	if req.URL.User != nil || !strings.EqualFold(req.URL.Scheme, origin.Scheme) || !strings.EqualFold(req.URL.Host, origin.Host) {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
 // SetProviderHeaders sets authentication and required headers for a provider
 func SetProviderHeaders(req *http.Request, provider string, apiKey string) {
 	switch provider {

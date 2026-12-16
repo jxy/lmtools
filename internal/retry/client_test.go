@@ -355,3 +355,44 @@ func TestClientRetryerCachesByProvider(t *testing.T) {
 		t.Fatal("retryer(openai) and retryer(google) returned same pointer")
 	}
 }
+
+func TestProviderRedirectStaysOnOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		to     string
+		status int
+	}{
+		{"/same", http.StatusOK},
+		{"https://other.invalid/changed", http.StatusTemporaryRedirect},
+		{"http://provider.invalid/downgrade", http.StatusTemporaryRedirect},
+		{"https://provider.invalid:8888/port", http.StatusTemporaryRedirect},
+		{"https://other@provider.invalid/credentials", http.StatusTemporaryRedirect},
+	} {
+		t.Run(tc.to, func(t *testing.T) {
+			calls := 0
+			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				r.Body.Close()
+				resp := &http.Response{Request: r, Header: make(http.Header), Body: http.NoBody, StatusCode: http.StatusOK}
+				if calls == 1 {
+					resp.StatusCode = http.StatusTemporaryRedirect
+					resp.Header.Set("Location", tc.to)
+				}
+				return resp, nil
+			})
+			c := newClient(clientOptions{transport: transport})
+			req, err := http.NewRequest(http.MethodPost, "https://provider.invalid/v1/messages", strings.NewReader("fixture"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("x-api-key", "dummy")
+			resp, err := c.Do(t.Context(), req, "anthropic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status || (calls == 2) != (tc.status == http.StatusOK) {
+				t.Fatalf("status %d, %d sends", resp.StatusCode, calls)
+			}
+		})
+	}
+}
