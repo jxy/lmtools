@@ -248,6 +248,9 @@ passes `top_k` separately to the Google renderer, and Responses handles
   `standard_only` and `priority` to `auto`. Google omits request metadata,
   user identifiers, and service tier. On converted Chat streams,
   `stream_options.include_usage` controls the final usage chunk.
+- For Chat and Responses converted to native Argo Claude, only a string
+  `metadata.user_id` goes to Messages. The proxy warns when it omits
+  other metadata. Direct Responses requests retain their metadata.
 
 ## `/v1/responses`
 

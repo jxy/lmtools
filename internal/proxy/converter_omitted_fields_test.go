@@ -408,3 +408,22 @@ func captureWarnLogs(t *testing.T, fn func()) string {
 
 	return string(captured)
 }
+
+func TestArgoClaudeMetadataForConvertedRequests(t *testing.T) {
+	server := &Server{}
+	source := map[string]any{"project": "example", "user_id": "source"}
+	req := &AnthropicRequest{Metadata: source, Model: "claude-test"}
+	server.filterArgoClaudeMetadata(t.Context(), constants.ProviderAnthropic, req)
+	if len(req.Metadata) != 2 {
+		t.Fatal("lost metadata on the direct provider")
+	}
+	server.filterArgoClaudeMetadata(t.Context(), constants.ProviderArgo, req)
+	if len(req.Metadata) != 1 || req.Metadata["user_id"] != "source" || len(source) != 2 {
+		t.Fatalf("Claude metadata %v, original %v", req.Metadata, source)
+	}
+	req.Metadata = map[string]any{"project": "sample"}
+	server.filterArgoClaudeMetadata(t.Context(), constants.ProviderArgo, req)
+	if req.Metadata != nil {
+		t.Fatalf("sent unsupported metadata %v", req.Metadata)
+	}
+}

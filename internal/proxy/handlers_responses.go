@@ -155,6 +155,7 @@ func (s *Server) forwardTypedAsAnthropic(ctx context.Context, typed TypedRequest
 		return nil, err
 	}
 	anthReq.Model = mappedModel
+	s.filterArgoClaudeMetadata(ctx, provider, anthReq)
 	return s.forwardAnthropicRequest(ctx, anthReq, provider, originalModel)
 }
 
@@ -380,6 +381,7 @@ func (s *Server) handleConvertedOpenAIResponsesStream(w http.ResponseWriter, r *
 		return
 	}
 	anthReq.Model = mappedModel
+	s.filterArgoClaudeMetadata(ctx, provider, anthReq)
 	anthReq.Stream = true
 
 	s.runAndCommitConvertedOpenAIResponsesStream(ctx, w, responsesReq, typedCurrent, stateCtx, provider, originalModel, typed, func(writer *responsesStreamWriter) (*OpenAIResponsesResponse, []core.Block, error) {

@@ -92,6 +92,7 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	ensureAnthropicRequestWireMaxTokens(anthReq, route.Provider, route.MappedModel)
+	s.filterArgoClaudeMetadata(ctx, route.Provider, anthReq)
 
 	// Handle streaming vs non-streaming
 	if info.Stream {

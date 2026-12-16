@@ -107,6 +107,24 @@ func warnDroppedOpenAIResponsesIncludes(ctx context.Context, includes []string, 
 	}
 }
 
+// Argo's Claude route rejects arbitrary OpenAI metadata. Apply this
+// after user and safety_identifier have been mapped to user_id.
+func (s *Server) filterArgoClaudeMetadata(ctx context.Context, provider string, req *AnthropicRequest) {
+	if len(req.Metadata) == 0 || provider != constants.ProviderArgo || s.useLegacyArgo() ||
+		providers.DetermineArgoModelProvider(req.Model) != constants.ProviderAnthropic {
+		return
+	}
+	id, ok := req.Metadata["user_id"].(string)
+	if ok && len(req.Metadata) == 1 {
+		return
+	}
+	warnConvertedFieldLoss(ctx, "OpenAI", "Argo Claude", "metadata", "only user_id is supported")
+	req.Metadata = nil
+	if ok {
+		req.Metadata = map[string]any{"user_id": id}
+	}
+}
+
 func warnOpenAIRequestDropsForAnthropic(ctx context.Context, req *OpenAIRequest) {
 	if req == nil {
 		return
