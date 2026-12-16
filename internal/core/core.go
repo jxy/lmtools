@@ -214,11 +214,12 @@ type Response struct {
 }
 
 // ResponseParseOptions controls provider-specific compatibility parsing and
-// optional response presentation.
+// optional presentation and accounting.
 type ResponseParseOptions struct {
 	ArgoLegacy bool
 	ToolDefs   []ToolDefinition
 	Output     ResponseOutput
+	Totals     *TokenTotals
 }
 
 // HandleResponse processes an HTTP response based on configuration.
@@ -261,6 +262,15 @@ func HandleResponseWithOptions(ctx context.Context, cfg RequestOptions, resp *ht
 		response, err = handleStreamingResponse(ctx, cfg, resp, provider, logger, notifier, output)
 	} else {
 		response, err = handleNonStreamingResponse(cfg, resp, provider, logger, notifier, opts)
+	}
+
+	// A failed read may still have reported usage. Count it before discarding
+	// incomplete content. A provider output limit can have final counts.
+	if u := response.Usage; u != nil && (err != nil || response.IncompleteReason == "stream_interrupted" || response.IncompleteReason == "invalid_stream") {
+		u.Partial = true
+	}
+	if opts.Totals != nil {
+		opts.Totals.Record(response.Usage)
 	}
 
 	if err != nil {

@@ -430,7 +430,9 @@ to run again. Without a terminal the model receives an unknown outcome.
 
 After multiple provider attempts, lmc reports the combined token total on
 stderr. It counts cached input once and marks discarded retries and
-replies without usage as unknown. Partial counts are labeled separately.
+replies without usage as unknown. If a stream breaks, the total retains
+the counts already received and marks them partial. A response that hits
+the output limit can still have final counts.
 `-show` includes saved branch usage. Branches can share
 replies and checkpoints, so adding their totals can count the same work twice.
 

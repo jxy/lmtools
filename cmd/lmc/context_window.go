@@ -53,7 +53,7 @@ func turnContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.E
 
 type contextSender func(context.Context, core.RequestOptions, []core.TypedMessage, []core.ToolDefinition, string) (core.Response, error)
 
-func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions, req *http.Request, body []byte, op string, pending *core.Maintenance) (reply core.Response, sendErr error) {
+func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions, req *http.Request, body []byte, op string, pending *core.Maintenance) (core.Response, error) {
 	sizing := strings.HasPrefix(op, "context_measure")
 	usage, all := &pending.Writer, &env.usage.maintenance.Writer
 	if sizing {
@@ -61,13 +61,9 @@ func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions
 	}
 	logBuiltHTTPRequest(ctx, env.cfg, env.logDir, env.notifier, req, body, op)
 	before := env.usage.sent
+	var counts core.TokenTotals
 	defer func() {
-		n := env.usage.sent - before
-		if n == 0 {
-			return
-		}
-		counts := core.TokenTotals{Attempts: n - 1, Unknown: n - 1}
-		counts.Record(reply.Usage, sendErr != nil || reply.IncompleteReason != "")
+		counts = withSends(counts, env.usage.sent-before)
 		usage.Add(counts)
 		all.Add(counts)
 	}()
@@ -75,7 +71,7 @@ func (env *turnEnv) generateContext(ctx context.Context, cfg core.RequestOptions
 	if err != nil {
 		return core.Response{}, err
 	}
-	return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, sizing}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}})
+	return core.HandleResponseWithOptions(ctx, cfg, resp, logger.From(ctx), checkpointNotifier{env.notifier, sizing}, core.ResponseParseOptions{ArgoLegacy: cfg.ArgoLegacy, Output: quietCheckpointOutput{}, Totals: &counts})
 }
 
 func newContextWindow(env *turnEnv, opts core.RequestOptions) *workingcontext.Engine {

@@ -77,11 +77,11 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	defer presenter.Close()
 	defer func() { out.PartialAnswer = presenter.lastIncomplete }()
 
-	output := taskOutput{presenter, &env.usage}
 	response, err := core.HandleResponseWithOptions(ctx, opts, resp, logger.From(ctx), env.notifier, core.ResponseParseOptions{
 		ArgoLegacy: opts.ArgoLegacy,
 		ToolDefs:   rb.ToolDefs,
-		Output:     output,
+		Output:     presenter,
+		Totals:     &env.usage.task,
 	})
 	if err != nil {
 		return out, err
@@ -128,7 +128,7 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	}
 	if len(response.ToolCalls) > 0 {
 		logger.From(ctx).Infof("Handling tool execution with %d tool calls", len(response.ToolCalls))
-		tc, err := newToolContext(ctx, env, opts, out.Session, &response, rb, inputStr, output)
+		tc, err := newToolContext(ctx, env, opts, out.Session, &response, rb, inputStr, presenter)
 		if err != nil {
 			if out.Session == nil {
 				return out, err
@@ -218,6 +218,7 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 		MessagesFn:      messageBuilder,
 		UI:              env.toolUI,
 		Output:          output,
+		Totals:          &env.usage.task,
 		InitialResponse: *response,
 	}, nil
 }

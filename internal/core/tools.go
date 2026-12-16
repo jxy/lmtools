@@ -190,6 +190,7 @@ type ToolContext struct {
 	MessagesFn      func(string) ([]TypedMessage, error)
 	UI              ToolUI
 	Output          ResponseOutput
+	Totals          *TokenTotals
 	InitialResponse Response
 }
 
@@ -357,6 +358,7 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 			ArgoLegacy: tc.Cfg.ArgoLegacy,
 			ToolDefs:   tc.ToolDefs,
 			Output:     tc.Output,
+			Totals:     tc.Totals,
 		})
 		if err != nil {
 			return finish(fmt.Errorf("failed to handle tool result response: %w", err))

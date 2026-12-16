@@ -79,3 +79,36 @@ func TestUsageCountsParsedToolFollowup(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRunUsesCountersEvenWhenStreamFails(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		finish  bool
+		partial int
+	}{
+		{"interrupted", false, 1}, {"output limit", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if !tc.finish {
+					w.Header().Set("Content-Length", "4096")
+				}
+				_, _ = io.WriteString(w, `data: {"type":"message_start","message":{"usage":{"input_tokens":37,"output_tokens":1}}}`+"\n\n")
+				if tc.finish {
+					_, _ = io.WriteString(w, `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":10}}`+"\n\n"+`data: {"type":"message_stop"}`+"\n\n")
+				}
+			}))
+			defer server.Close()
+			te := newTurnTestEnvAt(t, server.URL, "-provider", "anthropic", "-model", "claude-test", streamOn)
+			_, err := runTurn(t.Context(), te.env, te.opts, turnInput{text: "ask"})
+			if err == nil {
+				t.Fatal("accepted an incomplete answer")
+			}
+			got := te.env.usage.total()
+			if got.Attempts != 1 || got.Unknown != 0 || got.Input != 37 || got.Partial != tc.partial || tc.finish && got.Output != 10 {
+				t.Fatalf("usage %v after %v", got, err)
+			}
+		})
+	}
+}

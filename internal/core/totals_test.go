@@ -12,7 +12,7 @@ func TestTotalsRespectCacheScope(t *testing.T) {
 		{`{"usage":{"input_tokens":45,"input_tokens_details":{"cached_tokens":30},"output_tokens":8}}`, 45, 30, 0},
 	} {
 		var total TokenTotals
-		total.Record(UsageFromPayload([]byte(tc.body)), false)
+		total.Record(UsageFromPayload([]byte(tc.body)))
 		if total.Input != tc.input || total.Read != tc.read || total.Write != tc.write || total.Output != 8 || total.Partial != 0 {
 			t.Errorf("%s: %+v", tc.body, total)
 		}
@@ -27,7 +27,7 @@ func TestStoredStreamUsageNeedsFinalOutput(t *testing.T) {
 		}
 	}
 	var total TokenTotals
-	total.Record(state.Usage(), false)
+	total.Record(state.Usage())
 	if total.Partial != 1 || total.Input != 10 {
 		t.Fatalf("%+v", total)
 	}

@@ -21,13 +21,13 @@ func (t *TokenTotals) Add(u TokenTotals) {
 	t.Reasoning += u.Reasoning
 }
 
-func (t *TokenTotals) Record(u *Usage, partial bool) {
+func (t *TokenTotals) Record(u *Usage) {
 	t.Attempts++
 	if u == nil || !u.hasAny() {
 		t.Unknown++
 		return
 	}
-	if partial || u.Partial || u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 {
+	if u.Partial || u.InputTokens == nil || u.OutputTokens == nil || *u.InputTokens < 0 || *u.OutputTokens < 0 {
 		t.Partial++
 	}
 	add := func(dst *int64, v *int) {

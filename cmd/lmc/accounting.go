@@ -27,23 +27,18 @@ func (b *runUsage) observe(ctx context.Context) context.Context {
 	})
 }
 
-type taskOutput struct {
-	core.ResponseOutput
-	book *runUsage
-}
-
-func (o taskOutput) HandleResponseComplete(r core.Response) {
-	o.book.task.Record(r.Usage, r.CompletionError != nil || r.IncompleteReason != "")
-	o.ResponseOutput.HandleResponseComplete(r)
+// Retries and HTTP failures can consume sends without a parsed reply.
+func withSends(t core.TokenTotals, sent int) core.TokenTotals {
+	t.Unknown += sent - t.Attempts
+	t.Attempts = sent
+	return t
 }
 
 func (b *runUsage) total() core.TokenTotals {
 	t := b.task
 	t.Add(b.maintenance.Writer)
 	t.Add(b.maintenance.Sizing)
-	t.Unknown += b.sent - t.Attempts
-	t.Attempts = b.sent
-	return t
+	return withSends(t, b.sent)
 }
 
 func (env *turnEnv) reportTotals() {
