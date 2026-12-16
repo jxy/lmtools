@@ -420,7 +420,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-tool-timeout DURATION` | Set the default time for one command or MCP call (`1m`). |
 | `-max-tool-rounds N` | Allow `64` rounds by default. At the limit, grant another block in the terminal or [resume saved calls](docs/tool-approval.md#recovering-a-tool-round). |
 | `-max-tool-parallel N` | Run at most this many tools concurrently (default `8`). |
-| `-prompt-cache MODE` | Use `auto` to request caching on Messages tool runs, resumes and REPL sessions. Defaults to `off`. |
+| `-prompt-cache MODE` | Use `auto` to request caching on Messages tool runs, resumes and REPL sessions. Direct Argo marks the last user block. Anthropic marks the request. Defaults to `off`. |
 | `-tool-max-output-bytes N` | Capture up to N bytes per command (1 MiB default, 100 MiB maximum). Long results show both ends within 40,000 bytes or the capture limit, whichever is smaller. |
 | `-timeout DURATION` | Set the HTTP request timeout (default `10m`). |
 | `-retries N` | Retry HTTP 408, 425, 429, or 5xx and transient connection or early stream failures (default `10` retries). |

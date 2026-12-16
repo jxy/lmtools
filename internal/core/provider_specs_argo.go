@@ -65,6 +65,11 @@ func newArgoChatRequestPlan(cfg RequestOptions, messages []TypedMessage, model s
 		}
 	}
 	applyOutputOptionsFromConfig(&payload, cfg)
+	// Argo accepts a request marker but only the block marker produced
+	// cache writes and reads on its Messages route.
+	if wireProvider == constants.ProviderAnthropic && payload.PromptCache == "auto" {
+		payload.PromptCache = "block"
+	}
 
 	plan := argoChatRequestPlan{
 		Model:        model,
