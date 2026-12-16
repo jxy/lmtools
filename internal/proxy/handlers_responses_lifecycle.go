@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"lmtools/internal/constants"
+	"lmtools/internal/core"
 	"lmtools/internal/logger"
 	"lmtools/internal/providers"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -168,6 +170,12 @@ func (s *Server) handleOpenAIResponsesCompact(w http.ResponseWriter, r *http.Req
 	compactReq.Tools = nil
 	compactReq.ToolChoice = nil
 	compactReq.Developer = combineInstructionText(compactReq.Developer, "Compact the conversation state for future continuation. Preserve durable facts, decisions, unresolved tasks, tool calls and tool results, constraints, and user preferences. Return only the compacted state summary.")
+	// A completed assistant turn looks like a prefill to Claude. The
+	// summary request belongs only to the writer, never to the replay.
+	if n := len(compactReq.Messages); n > 0 && compactReq.Messages[n-1].Role == string(core.RoleAssistant) &&
+		providerRequiresClaudeMaxTokens(route.Provider, route.MappedModel) {
+		compactReq.Messages = append(slices.Clip(compactReq.Messages), core.NewTextMessage("user", "Summarize the conversation for continuation."))
+	}
 	upstreamResp, err := s.forwardTypedAsAnthropic(ctx, compactReq, route.Provider, route.MappedModel, route.OriginalModel)
 	if err != nil {
 		s.sendProviderErrorAsOpenAI(ctx, w, route.Provider, err)

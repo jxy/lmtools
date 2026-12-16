@@ -2576,3 +2576,31 @@ func storedMessageCount(t *testing.T, server *Server, number string) int {
 	}
 	return len(tree.Messages)
 }
+
+func TestResponsesCompactAfterAssistantReply(t *testing.T) {
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var req AnthropicRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		if len(req.Messages) != 3 || req.Messages[1].Role != core.RoleAssistant || req.Messages[2].Role != core.RoleUser {
+			t.Errorf("expected a user instruction after the answer: %+v", req.Messages)
+		}
+		return jsonRoundTripResponse(http.StatusOK, AnthropicResponse{
+			Type: "message", Role: "assistant", StopReason: "end_turn",
+			Content: []AnthropicContentBlock{{Type: "text", Text: "Station 36."}},
+		}), nil
+	})
+	config := &Config{Provider: constants.ProviderArgo, ArgoUser: "test", ProviderURL: "http://argo.local", SessionsDir: t.TempDir()}
+	client := retry.NewClientWithTransport(10*time.Second, 0, &retryLoggerAdapter{ctx: t.Context()}, extractRequestLogger, transport)
+	server := NewTestServerDirectWithClient(t, config, client)
+	response := requestJSON(t, server, http.MethodPost, "/v1/responses/compact", map[string]any{
+		"model": "claude-test", "input": []any{map[string]string{"role": "user", "content": "Station?"}, map[string]string{"role": "assistant", "content": "Station 36."}},
+	})
+	items, _ := response["output"].([]any)
+	role, _ := apifixtures.LookupStatefulJSONPath(response, "output.1.role")
+	kind, _ := apifixtures.LookupStatefulJSONPath(response, "output.2.type")
+	if len(items) != 3 || role != "assistant" || kind != "compaction" {
+		t.Fatalf("expected the two original messages and a compaction: %v", response)
+	}
+}
