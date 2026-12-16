@@ -20,8 +20,9 @@ type Usage struct {
 	CacheReadInputTokens     *int
 	CacheCreationInputTokens *int
 	ReasoningTokens          *int
-	CacheReadIncluded        bool
-	ReasoningIncluded        bool
+	// CacheReadIncluded is the stored scope for both cache counters.
+	CacheReadIncluded bool
+	ReasoningIncluded bool
 }
 
 // MeasuredInput returns the prompt footprint for a sizing probe. On Anthropic
@@ -256,8 +257,7 @@ func (u *Usage) MergedWith(next *Usage) *Usage {
 	return &merged
 }
 
-// DisplaySummary groups details only when the wire explicitly reports them
-// within input/output token details. Other counts retain their reported scope.
+// DisplaySummary groups details included in the reported token counts.
 func (u *Usage) DisplaySummary() string {
 	if u == nil {
 		return ""

@@ -41,8 +41,8 @@ func (t *TokenTotals) Record(u *Usage) {
 	add(&t.Write, u.CacheCreationInputTokens)
 	if !u.CacheReadIncluded {
 		add(&t.Input, u.CacheReadInputTokens)
+		add(&t.Input, u.CacheCreationInputTokens)
 	}
-	add(&t.Input, u.CacheCreationInputTokens)
 	add(&t.Reasoning, u.ReasoningTokens)
 }
 

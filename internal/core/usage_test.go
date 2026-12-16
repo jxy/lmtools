@@ -498,3 +498,28 @@ func TestHandleResponseNotifiesTokenUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestResponseTotalsUseWireCacheScope(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		opts       RequestOptions
+		want       int
+	}{
+		{"chat", `{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":40,"completion_tokens":3,"cache_read_input_tokens":20,"prompt_tokens_details":{"cached_tokens":20}}}`, RequestOptions{Provider: "openai"}, 40},
+		{"responses", `{"id":"r","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":40,"output_tokens":3,"cache_read_input_tokens":20,"cache_creation_input_tokens":5}}`, RequestOptions{Provider: "argo", Model: "gpt-test", OpenAIResponses: true}, 40},
+		{"messages", `{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":40,"output_tokens":3,"cache_read_input_tokens":20,"cache_creation_input_tokens":5}}`, RequestOptions{Provider: "argo", Model: "claude-test"}, 65},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var totals TokenTotals
+			r, err := HandleResponseWithOptions(t.Context(), tc.opts, &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, &MockLogger{}, NewTestNotifier(), ResponseParseOptions{Totals: &totals})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved TokenTotals
+			saved.Record(r.Usage)
+			if r.InputTokens != tc.want || totals.Input != int64(tc.want) || totals.Read != 20 || saved != totals {
+				t.Fatalf("measured %d, run %v, saved %v", r.InputTokens, totals, saved)
+			}
+		})
+	}
+}

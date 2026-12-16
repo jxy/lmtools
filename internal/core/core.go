@@ -266,8 +266,15 @@ func HandleResponseWithOptions(ctx context.Context, cfg RequestOptions, resp *ht
 
 	// A failed read may still have reported usage. Count it before discarding
 	// incomplete content. A provider output limit can have final counts.
-	if u := response.Usage; u != nil && (err != nil || response.IncompleteReason == "stream_interrupted" || response.IncompleteReason == "invalid_stream") {
-		u.Partial = true
+	if u := response.Usage; u != nil {
+		if err != nil || response.IncompleteReason == "stream_interrupted" || response.IncompleteReason == "invalid_stream" {
+			u.Partial = true
+		}
+		// Gateways can repeat cache details as top-level aliases. The
+		// response wire determines the scope, just as in MeasuredInput.
+		if u.CacheReadInputTokens != nil || u.CacheCreationInputTokens != nil {
+			u.CacheReadIncluded = provider != constants.ProviderAnthropic
+		}
 	}
 	if opts.Totals != nil {
 		opts.Totals.Record(response.Usage)
