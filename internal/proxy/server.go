@@ -92,6 +92,14 @@ func NewServer(config *Config) (http.Handler, error) {
 		backgroundCancel:      make(map[string]context.CancelFunc),
 	}
 
+	if config.RequireSSHForward {
+		transport, ok := server.client.GetHTTPClient().Transport.(*http.Transport)
+		if !ok {
+			return nil, fmt.Errorf("cannot verify SSH connections on this transport")
+		}
+		transport.DialContext = dialSSHForward
+	}
+
 	// Wrap with consolidated middleware
 	handler := http.Handler(server)
 	handler = NewProxyMiddleware(handler, config)

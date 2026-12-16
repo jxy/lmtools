@@ -60,6 +60,7 @@ Server Options:
   -host string               Host to bind the server to (default: "127.0.0.1")
   -port int                  Port to bind (0 selects a free port, default: 8082)
   -client-key-file string    Require this separate key for incoming requests
+  -require-ssh-forward       Verify the operator owns the SSH peer on each provider connection
   -sessions-dir string       Stateful Responses API sessions directory
                             (default: ~/.apiproxy/sessions)
 
@@ -128,9 +129,10 @@ Examples:
 
 // commandLine holds what apiproxy's flags set.
 type commandLine struct {
-	host          string
-	port          int
-	clientKeyFile string
+	host              string
+	port              int
+	clientKeyFile     string
+	requireSSHForward bool
 
 	// Configuration
 	providerOpts            providerconfig.Options
@@ -154,6 +156,7 @@ func registerFlags(fs *flag.FlagSet, c *commandLine) {
 	fs.StringVar(&c.host, "host", "127.0.0.1", "Host to bind the server to")
 	fs.IntVar(&c.port, "port", 8082, "Port to bind the server to")
 
+	fs.BoolVar(&c.requireSSHForward, "require-ssh-forward", false, "Require a loopback SSH peer owned by this user")
 	fs.Func("client-key-file", "Require a separate client key on incoming requests", func(path string) error {
 		if strings.TrimSpace(path) == "" {
 			return fmt.Errorf("expected a client key file path")
@@ -221,6 +224,7 @@ func main() {
 
 	// Create configuration from flags
 	config := &proxy.Config{
+		RequireSSHForward:       cl.requireSSHForward,
 		ProviderKeySet:          providerKeys,
 		KeyFile:                 keyFile,
 		ArgoUser:                providerOpts.ArgoUser,

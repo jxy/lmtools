@@ -483,6 +483,15 @@ request cases such as `openai-stream`, `anthropic-stream`, `google-stream`, and
 
 Add new cases under `testdata/api-fixtures/` when expanding request or response handling.
 
+## SSH forwards
+
+With `-require-ssh-forward`, use a provider URL on `127.0.0.1`. Each new
+connection must have an established peer owned by the proxy user and
+named `ssh`. Missing or inconclusive `lsof` results close the connection
+before the proxy sends HTTP data. This checks the local end of the
+forward. The operator still chooses the SSH destination and must trust
+the service at the far end.
+
 ## Provider attempts
 
 With `-log-attempts` and INFO logging, each `provider_attempt` entry describes one outbound HTTP exchange. Detailed observation is off by default.
