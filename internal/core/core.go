@@ -94,9 +94,7 @@ func BuildRequest(cfg RequestOptions, input string) (*http.Request, []byte, erro
 
 	// Add user message: the prompt and any -image attachments.
 	if input != "" || len(cfg.Images) > 0 {
-		user := NewUserMessage(input, cfg.Images)
-		user.Blocks = WithRunFacts(user.Blocks, cfg.RunFacts)
-		messages = append(messages, user)
+		messages = append(messages, NewUserMessage(input, cfg.Images, cfg.RunFacts))
 	}
 
 	// Prepare options

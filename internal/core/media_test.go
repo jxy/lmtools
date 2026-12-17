@@ -202,7 +202,7 @@ func TestUserMessageBlocksPutsImagesBeforeText(t *testing.T) {
 	first := ImageBlock{URL: ImageDataURL("image/png", pngBytes), Name: "1.png"}
 	second := ImageBlock{URL: ImageDataURL("image/gif", gifBytes), Name: "2.gif", Detail: "low"}
 
-	blocks := UserMessageBlocks("what are these?", []ImageBlock{first, second})
+	blocks := UserMessageBlocks("what are these?", []ImageBlock{first, second}, "")
 	if len(blocks) != 3 {
 		t.Fatalf("got %d blocks, want 3", len(blocks))
 	}
@@ -219,20 +219,20 @@ func TestUserMessageBlocksPutsImagesBeforeText(t *testing.T) {
 
 func TestUserMessageBlocksOmitsEmptyText(t *testing.T) {
 	image := ImageBlock{URL: ImageDataURL("image/png", pngBytes)}
-	blocks := UserMessageBlocks("", []ImageBlock{image})
+	blocks := UserMessageBlocks("", []ImageBlock{image}, "")
 	if len(blocks) != 1 {
 		t.Fatalf("got %d blocks, want the image alone", len(blocks))
 	}
 	if _, ok := blocks[0].(ImageBlock); !ok {
 		t.Fatalf("blocks[0] = %#v, want ImageBlock", blocks[0])
 	}
-	if got := UserMessageBlocks("", nil); len(got) != 0 {
-		t.Fatalf("UserMessageBlocks(\"\", nil) = %#v, want none", got)
+	if got := UserMessageBlocks("", nil, ""); len(got) != 0 {
+		t.Fatalf("UserMessageBlocks(\"\", nil, \"\") = %#v, want none", got)
 	}
 }
 
 func TestNewUserMessageMatchesNewTextMessageWithoutImages(t *testing.T) {
-	got := NewUserMessage("hello", nil)
+	got := NewUserMessage("hello", nil, "")
 	want := NewTextMessage(string(RoleUser), "hello")
 	if got.Role != want.Role || len(got.Blocks) != 1 || got.Blocks[0] != want.Blocks[0] {
 		t.Fatalf("NewUserMessage() = %#v, want %#v", got, want)

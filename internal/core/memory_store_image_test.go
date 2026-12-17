@@ -2,9 +2,23 @@ package core
 
 import "testing"
 
+func TestMemoryRunFactsPrecedeQuestion(t *testing.T) {
+	image := ImageBlock{URL: ImageDataURL("image/png", pngBytes)}
+	cfg := RequestOptions{Images: []ImageBlock{image}, RunFacts: "settings"}
+	store := NewMemorySessionStoreForRequest(cfg, "question")
+	msgs, err := store.Messages(store.GetPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := msgs[len(msgs)-1].Blocks
+	if len(b) != 3 || b[0] != image || b[1] != (TextBlock{Host: "run", Text: "settings"}) || b[2] != (TextBlock{Text: "question"}) {
+		t.Fatalf("want image, settings, question, got %#v", b)
+	}
+}
+
 func TestMemorySessionStoreWithUserBlocksKeepsImages(t *testing.T) {
 	image := ImageBlock{URL: ImageDataURL("image/png", pngBytes), Name: "shot.png", Detail: "high"}
-	store := NewMemorySessionStoreWithUserBlocks("system prompt", UserMessageBlocks("what is this?", []ImageBlock{image}))
+	store := NewMemorySessionStoreWithUserBlocks("system prompt", UserMessageBlocks("what is this?", []ImageBlock{image}, ""))
 
 	messages, err := store.Messages(store.GetPath())
 	if err != nil {

@@ -65,3 +65,33 @@ func TestFactsOnResumeFollowLastVisibleMessage(t *testing.T) {
 		t.Fatalf("resumed question: %+v", user)
 	}
 }
+
+func TestInitialRunFactsPrecedeQuestionAndReplayOnce(t *testing.T) {
+	store := newStore(t)
+	opts := core.RequestOptions{ToolEnabled: true, RunFacts: "settings", Window: &core.PromptWindow{}}
+	p, err := store.Prepare(t.Context(), Ref{}, Change{}, Turn{Prompt: "question"}, opts, PendingToolExecute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(msg core.TypedMessage) {
+		t.Helper()
+		b := msg.Blocks
+		if len(b) != 2 || b[0] != (core.TextBlock{Host: "run", Text: "settings"}) || b[1] != (core.TextBlock{Text: "question"}) {
+			t.Fatalf("want settings then question, got %#v", b)
+		}
+	}
+	check(p.Messages[len(p.Messages)-1])
+	s := commit(t, p)
+	if _, err := s.SaveReply(t.Context(), core.Response{Text: "answer"}, "model"); err != nil {
+		t.Fatal(err)
+	}
+	opts.Window = &core.PromptWindow{}
+	next, err := store.Prepare(t.Context(), s.Ref(), Change{}, Turn{Prompt: "next"}, opts, PendingToolExecute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(next.Messages[len(next.Messages)-3])
+	if b := next.Messages[len(next.Messages)-1].Blocks; len(b) != 1 || b[0] != (core.TextBlock{Text: "next"}) {
+		t.Fatalf("repeated run settings on resume: %#v", b)
+	}
+}

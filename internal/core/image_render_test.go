@@ -8,7 +8,7 @@ import (
 
 func imageTestUserTurn() ([]TypedMessage, ImageBlock, string) {
 	image := ImageBlock{URL: ImageDataURL("image/png", pngBytes), Name: "shot.png", Detail: "high"}
-	return []TypedMessage{NewUserMessage("what is this?", []ImageBlock{image})}, image, "what is this?"
+	return []TypedMessage{NewUserMessage("what is this?", []ImageBlock{image}, "")}, image, "what is this?"
 }
 
 func lastUserContent(t *testing.T, rendered interface{}) []interface{} {

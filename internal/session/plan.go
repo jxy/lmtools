@@ -156,12 +156,13 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 		})
 	}
 	if turn.hasPrompt() {
-		blocks := core.UserMessageBlocks(turn.Prompt, turn.Images)
+		var facts string
 		if opts.Window == nil || opts.Window.Changed {
-			blocks = core.WithRunFacts(blocks, opts.RunFacts)
+			facts = opts.RunFacts
 		}
-		p.Messages = append(p.Messages, core.TypedMessage{Role: string(core.RoleUser), Blocks: blocks})
-		p.entries = append(p.entries, Entry{Role: core.RoleUser, Time: now, Content: Content{Blocks: blocks}})
+		user := core.NewUserMessage(turn.Prompt, turn.Images, facts)
+		p.Messages = append(p.Messages, user)
+		p.entries = append(p.entries, Entry{Role: core.RoleUser, Time: now, Content: Content{Blocks: user.Blocks}})
 	} else if !p.Pending && !awaitsAnswer(h) {
 		return nil, errors.New("nothing to answer: the conversation ends with an answer, so this run needs a prompt")
 	} else if w := opts.Window; w != nil && w.Changed && opts.RunFacts != "" && len(p.Messages) > 0 {

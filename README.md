@@ -310,8 +310,8 @@ For unattended work use a dedicated unprivileged account, keep unrelated
 files private and hold provider credentials in a proxy under another
 account. Check which networks the worker can reach. Approval rules
 alone do not isolate files or stop direct gateway access. Shell invocations
-need their own matching rules. The first tool request tells the model how
-unlisted calls are handled, the round limit and the command timeout.
+need their own matching rules. Before the first user instruction, `lmc` reports
+how it handles unlisted calls, the round limit and the command timeout.
 After each batch the model sees the round, approximate context size and
 any applicable window and handoff limits.
 
