@@ -273,6 +273,11 @@ func TestReplacementOutsideTheNotesGroupGrantsOnlyWhatBothClassesHad(t *testing.
 		t.Fatal(err)
 	}
 	defer f.Close()
+	// On macOS a file can inherit the chosen foreign group from /tmp.
+	// Keeping that group would succeed even for a nonmember.
+	if err := f.Chown(-1, os.Getegid()); err != nil {
+		t.Fatal(err)
+	}
 	for mode, want := range map[os.FileMode]os.FileMode{
 		0o600: 0o600, 0o640: 0o600, 0o660: 0o600, 0o604: 0o600, 0o606: 0o600,
 		0o644: 0o644, 0o664: 0o644, 0o646: 0o644, 0o666: 0o666,
