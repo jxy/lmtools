@@ -26,9 +26,9 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 		// show: every result says the same thing, and the turn reports it once.
 		ui = nil
 	}
-	workers := min(effectiveMaxParallel(e.maxParallel), len(prepared))
+	limit := effectiveMaxParallel(e.maxParallel)
 	if ui != nil {
-		ui.BeforeRun(len(calls), len(prepared), workers)
+		ui.BeforeRun(len(calls), len(prepared), min(limit, len(prepared)))
 	}
 
 	// Every call refused before this point has its outcome already, and
@@ -45,35 +45,50 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 	}
 
 	feed := newResultFeed(ui, calls, r.results, runnable)
-	jobs := make(chan preparedExecution)
+	// Controls can release a slot even when all workers are occupied.
+	queue := make(chan preparedExecution, len(prepared))
 	var wg sync.WaitGroup
-	for worker := 0; worker < workers; worker++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for exec := range jobs {
-				r.run(ctx, exec, feed)
-			}
-		}()
-	}
-	// Service controls even if a foreground call is waiting on a full
-	// pool. In particular, cancel must be able to unblock a wait.
 	for _, exec := range prepared {
 		if exec.control != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				r.run(ctx, exec, feed)
-			}()
+			wg.Go(func() { r.run(ctx, exec, feed) })
+		} else {
+			queue <- exec
 		}
 	}
-	for _, exec := range prepared {
-		if exec.control == nil {
-			jobs <- exec
+	close(queue)
+
+	// A successful launch takes over its worker's slot. Recount between
+	// batches of workers in case a job finished or was cancelled.
+	for {
+		for range min(limit-e.background.running(), len(queue)) {
+			wg.Go(func() {
+				for exec := range queue {
+					r.run(ctx, exec, feed)
+					if r.results[exec.index].BackgroundJob != 0 {
+						return
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if len(queue) == 0 || e.background.running() >= limit {
+			break
 		}
 	}
-	close(jobs)
-	wg.Wait()
+
+	// Waiting here could block the very next request to cancel a job.
+	for exec := range queue {
+		result := ToolResult{
+			ID: exec.id, NotRun: true, Code: errors.ErrCodeExecError,
+			Error: "background jobs occupy all tool slots. Wait for or cancel a job before retrying.",
+		}
+		if ctx.Err() != nil {
+			markCancelledBeforeRun(&result)
+		}
+		r.results[exec.index] = result
+		e.recordOutcome(calls[exec.index], result)
+		feed.ready(exec.index)
+	}
 
 	if ui != nil {
 		ui.AfterExecute(calls, r.results)

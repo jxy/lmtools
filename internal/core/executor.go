@@ -197,7 +197,6 @@ type Executor struct {
 	whitelistPath  string // Path to whitelist file for error messages
 	maxOutputSize  int64
 	maxParallel    int
-	slots          chan struct{}
 	background     commandJobs
 	recovering     bool
 	// maxImageBytes caps what one view_image call reads; see ToolImageByteLimit.
@@ -309,7 +308,6 @@ func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Execut
 		defaultTimeout: cfg.GetToolTimeout(),
 		maxOutputSize:  int64(cfg.GetToolMaxOutputBytes()),
 		maxParallel:    cfg.GetMaxToolParallel(),
-		slots:          make(chan struct{}, cfg.GetMaxToolParallel()),
 		excluded:       slices.Clone(cfg.ExcludedTools),
 		maxImageBytes:  ToolImageByteLimit(cfg),
 		log:            log,
@@ -1022,30 +1020,9 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 	if exec.control != nil {
 		return exec.control.run(ctx, exec.id)
 	}
-	// A background process keeps its slot after the launching call returns.
-	// Job control never needs a slot.
 	if cmdArgs != nil && cmdArgs.Background && !e.recovering {
-		if e.slots != nil {
-			select {
-			case e.slots <- struct{}{}:
-			default:
-				return ToolResult{
-					ID: exec.id, NotRun: true, Code: errors.ErrCodeExecError,
-					Error: "all tool slots are busy. Wait for a job to finish before starting another.",
-				}
-			}
-		}
 		return e.startJob(ctx, exec)
 	}
-	if e.slots != nil {
-		select {
-		case e.slots <- struct{}{}:
-		case <-ctx.Done():
-			markCancelledBeforeRun(&result)
-			return result
-		}
-	}
-	defer e.releaseSlot()
 	if exec.image != nil {
 		return exec.image.result(exec.id)
 	}

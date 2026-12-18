@@ -170,10 +170,14 @@ func (e *Executor) Close() {
 	}
 }
 
-func (e *Executor) releaseSlot() {
-	if e.slots != nil {
-		<-e.slots
+func (jobs *commandJobs) running() int {
+	n := 0
+	for _, j := range jobs.list {
+		if !j.finished() {
+			n++
+		}
 	}
+	return n
 }
 
 // ExecutePending finishes a recovered batch before a new turn can begin.
@@ -201,7 +205,6 @@ func (e *Executor) startJob(ctx context.Context, exec preparedExecution) ToolRes
 	go func() {
 		j.result = e.runCommand(ctx, exec, capture, j)
 		cancel()
-		e.releaseSlot()
 		close(j.done)
 		if j.id == 0 {
 			close(j.ready)

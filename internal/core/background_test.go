@@ -223,3 +223,40 @@ func TestBackgroundWaitBatchesNotices(t *testing.T) {
 		t.Fatal(msgs)
 	}
 }
+
+func TestBackgroundFullPoolDoesNotBlockNextRound(t *testing.T) {
+	for _, sameBatch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same-batch=%v", sameBatch), func(t *testing.T) {
+			e := testJobs(t, RequestOptions{MaxToolParallel: 1})
+			launch := jobCommand("sleep", "5")
+			if !sameBatch {
+				if r := jobRun(t, e, launch); r.BackgroundJob != 1 {
+					t.Fatal(r)
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			calls := []ToolCall{launch, commandCall("queued", "echo", "hello")}
+			if !sameBatch {
+				calls[0] = jobAction(1, "status")
+			}
+			claim := &recordingClaim{}
+			e.SetRecorder(claim)
+			r := e.ExecuteParallel(ctx, calls, nil)
+			record := strings.Join(claim.events, " ")
+			if strings.Contains(record, "started queued") || !strings.Contains(record, "finished queued notrun=true") {
+				t.Fatal(record)
+			}
+			if ctx.Err() != nil || !r[1].NotRun || !strings.Contains(r[1].Error, "slots") {
+				t.Fatalf("expected prompt rejection while full, got %+v", r)
+			}
+			if !sameBatch && !strings.Contains(r[0].Output, "running") {
+				t.Fatal(r[0])
+			}
+			jobRun(t, e, jobAction(1, "cancel"))
+			if r := jobRun(t, e, calls[1]); r.Output != "hello\n" {
+				t.Fatal(r)
+			}
+		})
+	}
+}

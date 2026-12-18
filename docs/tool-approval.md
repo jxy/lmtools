@@ -31,10 +31,12 @@ output while running. All three actions return the usual command result
 once the job ends.
 
 A job keeps a parallel slot and its file redirections until it ends.
-When all slots are busy, a new background launch is refused. Job control
-remains available. Interrupting the turn stops its jobs. A resume can
-recover a recorded launch, but job IDs and processes belong to the original
-turn. A pending command approved on resume runs to completion there.
+When jobs occupy every slot, other calls return a busy error. The model
+can still check, wait for or cancel a job and retry the skipped calls.
+
+Interrupting the turn stops its jobs. A resume can recover a recorded launch,
+but job IDs and processes belong to the original turn. A pending command
+approved on resume runs to completion there.
 
 Include both tool names when filtering for background commands. Excluding
 the control tool disables `background` on `universal_command`.
