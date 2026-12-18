@@ -1,1 +1,1 @@
-An accepted handoff replaces the completed history after this batch with a summary and keeps the original records available through the history tools.
+An accepted request starts a handoff attempt after this batch. Continue the task whether you receive a summary or the original messages.

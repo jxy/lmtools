@@ -144,8 +144,9 @@ handoff sessions also let the model request an earlier cut at a completed
 phase. A request uses the estimated progress since the previous cut,
 before any parallel calls in this batch. It takes at least a third of
 the trigger or 8,192 tokens, whichever is smaller. The receipt gives the
-decision and both counts. An accepted request starts a handoff after the
-whole batch finishes. The next window includes the task and results.
+decision and both counts. For an accepted request, `lmc` tries to summarize
+the history after the batch and continues the same task. If the writer fails
+and the original messages still fit, the model receives them with the tool results.
 A declined request expires with the batch. `-context-early-cuts=false`
 uses the size trigger alone.
 

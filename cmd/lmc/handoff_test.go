@@ -14,8 +14,9 @@ import (
 )
 
 func TestRequestedHandoffAcrossWires(t *testing.T) {
-	for _, wire := range []string{"messages", "chat", "responses"} {
-		t.Run(wire, func(t *testing.T) {
+	for _, mode := range []string{"messages", "chat", "responses", "messages-fallback"} {
+		t.Run(mode, func(t *testing.T) {
+			wire, _, fallback := strings.Cut(mode, "-")
 			var sends atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				data, _ := io.ReadAll(r.Body)
@@ -35,9 +36,16 @@ func TestRequestedHandoffAcrossWires(t *testing.T) {
 					return
 				}
 				answer := "HANDOFF-MARK"
+				if n == 2 && fallback {
+					answer = ""
+				}
 				if n == 3 {
-					if !strings.Contains(string(data), "HANDOFF-MARK") || !strings.Contains(string(data), "handoff_after_batch") || !strings.Contains(string(data), "Completed tool batch.") {
-						t.Errorf("missing handoff or receipt on %s", wire)
+					body := string(data)
+					if !strings.Contains(body, "handoff_after_batch") || !strings.Contains(body, "Continue the task whether") {
+						t.Errorf("missing decision or continuation instruction on %s", wire)
+					}
+					if strings.Contains(body, "HANDOFF-MARK") == fallback || strings.Contains(body, "Completed tool batch.") == fallback {
+						t.Errorf("unexpected projection on %s", mode)
 					}
 					answer = "done"
 				}
