@@ -10,9 +10,11 @@ import (
 	"lmtools/internal/errors"
 	"lmtools/internal/logger"
 	"lmtools/internal/session"
+	"lmtools/internal/ui"
 	"lmtools/internal/ui/tools"
 	"lmtools/internal/workingcontext"
 	"os"
+	"syscall"
 )
 
 // turnEnv is what every turn of one process shares: the parsed configuration
@@ -53,7 +55,27 @@ type turnEnv struct {
 	hiddenThinkingNoted bool
 }
 
-func newTurnEnv(cfg *config.Config, notifier core.Notifier, logDir string, input *inputOwner) *turnEnv {
+// Cancel only on a lost CLI reader. A command can close its stdin early
+// and cause SIGPIPE in lmc without losing either output stream.
+type turnOutput struct {
+	io.Writer
+	stop context.CancelCauseFunc
+}
+
+func (w turnOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if stdErrors.Is(err, syscall.EPIPE) {
+		w.stop(err)
+	}
+	return n, err
+}
+
+func newTurnEnv(cfg *config.Config, notifier core.Notifier, logDir string, input *inputOwner, stop context.CancelCauseFunc) *turnEnv {
+	var out, diag io.Writer = os.Stdout, os.Stderr
+	if cfg.EnableTool {
+		out, diag = turnOutput{out, stop}, turnOutput{diag, stop}
+		notifier = ui.NewNotifierWithWriter(diag)
+	}
 	pendingToolMode := session.PendingToolExecute
 	if cfg.PrintCurl {
 		pendingToolMode = session.PendingToolPreview
@@ -73,14 +95,14 @@ func newTurnEnv(cfg *config.Config, notifier core.Notifier, logDir string, input
 		approver:        approver,
 		logDir:          logDir,
 		pendingToolMode: pendingToolMode,
-		stdout:          os.Stdout,
-		stderr:          os.Stderr,
+		stdout:          out,
+		stderr:          diag,
 		answersOnScreen: true,
 		quoteThinking:   columns != nil,
 		columns:         columns,
 	}
 	if !sameFile(os.Stdout, os.Stderr) {
-		env.stdout = &separatedAnswers{out: os.Stdout}
+		env.stdout = &separatedAnswers{out: out}
 		env.answersOnScreen = false
 	}
 	return env

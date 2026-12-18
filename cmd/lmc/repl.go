@@ -406,7 +406,7 @@ func runREPL(ctx context.Context, endStartup func(), signals *replSignals, cfg *
 	if input.terminal {
 		screen.statusOut = stream
 	}
-	diag := screen.writer(stream, false)
+	diag := screen.writer(turnOutput{stream, signals.endProcess}, false)
 	notifier := ui.NewREPLNotifier(diag)
 	// Run after terminal/host cleanup, but before closing the selected stream.
 	// The caller may have a redirected stderr and must not report this again.
@@ -504,7 +504,7 @@ func runREPL(ctx context.Context, endStartup func(), signals *replSignals, cfg *
 	if isTerminalFile(os.Stdout) {
 		env.stdout = screen.writer(os.Stdout, true)
 	} else {
-		loop.answers = &separatedAnswers{out: os.Stdout}
+		loop.answers = &separatedAnswers{out: turnOutput{os.Stdout, signals.endProcess}}
 		env.stdout = loop.answers
 		env.answersOnScreen = false
 	}

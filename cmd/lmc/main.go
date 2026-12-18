@@ -366,6 +366,13 @@ func run(notifier core.Notifier) error {
 		}
 		logger.From(ctx).Debugf("Reading the terminal on standard input as a stream: %v", input.termErr)
 	}
+	if cfg.EnableTool {
+		// A broken output pipe would otherwise terminate lmc without
+		// unwinding its jobs. Only turnOutput knows which write failed.
+		pipe := make(chan os.Signal, 1)
+		signal.Notify(pipe, syscall.SIGPIPE)
+		defer signal.Stop(pipe)
+	}
 	if cfg.REPL {
 		return runREPL(ctx, endStartup, signals, &cfg, opts, input, logDir)
 	}
@@ -384,16 +391,16 @@ func run(notifier core.Notifier) error {
 		defer host.Close()
 	}
 
-	env := newTurnEnv(&cfg, notifier, logDir, input)
-	defer env.reportTotals()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	env := newTurnEnv(&cfg, notifier, logDir, input, stop)
+	defer env.reportTotals()
 	if approver, ok := env.approver.(*cliApprover); ok {
 		approver.stop = stop
 	}
 	out, err := runTurn(ctx, env, opts, turnInput{text: inputStr})
 	reportSaved(notifier, out, err, inputStr != "" || len(opts.Images) > 0)
-	if cause := context.Cause(ctx); stdErrors.Is(cause, errEditorTerminal) {
+	if cause := context.Cause(ctx); stdErrors.Is(cause, errEditorTerminal) || stdErrors.Is(cause, syscall.EPIPE) {
 		return cause
 	}
 	return err
