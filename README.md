@@ -182,9 +182,9 @@ Use `-tool-include universal_command` for foreground commands alone.
 `lmc` reports running jobs and completions with tool results. If the model
 answers early, `lmc` waits locally for the remaining jobs and sends their
 statuses together in one automatic user message marked `[lmc]`. The model
-can then read the output and finish the task. With background jobs enabled,
-`-json` and `-json-schema` write only the final answer to stdout, even when
-streaming.
+can then read the output and finish the task. After a job starts, `-json`
+and `-json-schema` withhold provisional replies and write the final answer
+to stdout. Earlier tool commentary may already be on stdout.
 
 #### MCP servers
 

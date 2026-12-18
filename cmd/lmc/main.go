@@ -65,9 +65,6 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 		return out, err
 	}
 	presenter := newResponsePresenter(env.stdout, env.stderr, env.cfg.ShowThinking)
-	// A streamed answer can precede a launch or a completion notice.
-	// Keep structured stdout to one validated answer for the whole turn.
-	presenter.holdAnswer = (opts.JSONMode || len(opts.JSONSchema) > 0) && core.HasJobControl(rb.ToolDefs)
 	presenter.separate = env.answersOnScreen
 	presenter.answerLabel = env.answerLabel
 	if env.quoteThinking {
@@ -152,7 +149,6 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 		return out, finishToolExecution(result)
 	}
 
-	presenter.writeHeldAnswer(response.Text)
 	out.UnsavedAnswer = persistAssistantOnly(ctx, response, out.Session, env.cfg, env.notifier, rb.Model)
 	return out, nil
 }
@@ -188,7 +184,7 @@ func joinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions, sess *session.Session, response *core.Response, rb core.RequestBuild, inputStr string, output core.ResponseOutput) (core.ToolContext, error) {
+func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions, sess *session.Session, response *core.Response, rb core.RequestBuild, inputStr string, output *responsePresenter) (core.ToolContext, error) {
 	store, messageBuilder, err := contextToolStore(ctx, env, opts, sess, inputStr)
 	if err != nil {
 		return core.ToolContext{}, err
@@ -199,6 +195,14 @@ func newToolContext(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	bodyBytes := len(rb.Body)
 	execCfg := core.ToolExecutionConfig{
 		RoundInfo: func(round int, reply core.Response, results []core.ToolResult) core.RoundInfo {
+			// Only a successful launch can make a later answer provisional.
+			if opts.JSONMode || len(opts.JSONSchema) > 0 {
+				for _, r := range results {
+					if r.BackgroundJob != 0 {
+						output.holdAnswer = true
+					}
+				}
+			}
 			return workingcontext.RoundFeedback(opts, bodyBytes, round, reply, results)
 		},
 		Store: store,
