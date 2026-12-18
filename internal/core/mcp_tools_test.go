@@ -98,6 +98,17 @@ func TestAnnotateMCPToolCalls(t *testing.T) {
 	}
 }
 
+// Older clients could save tool guidance and approval settings with an
+// empty tool list after an optional server failed to start.
+func TestResumeAfterEmptyToolDiscovery(t *testing.T) {
+	past := PromptPrefix{System: prompts.ToolSystemPromptWithoutCommand, Facts: "[lmc] round limit 64"}
+	var w PromptWindow
+	w.Bind(prompts.DefaultSystemPrompt, RequestOptions{}, &past, false, "0003")
+	if w.Current.System != prompts.DefaultSystemPrompt || w.Current.OmitThrough != "0003" || !w.Changed {
+		t.Fatalf("stale tool instructions after resume: %+v", w.Current)
+	}
+}
+
 func TestMCPSystemPromptAddendum(t *testing.T) {
 	if got := MCPSystemPromptAddendum(nil); got != "" {
 		t.Fatalf("addendum without servers = %q", got)

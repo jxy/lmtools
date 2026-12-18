@@ -38,6 +38,11 @@ func (w *PromptWindow) Bind(system string, cfg RequestOptions, past *PromptPrefi
 	if past != nil && (!full || past.Boundary == "") {
 		w.Current.Boundary = past.Boundary
 		w.Current.CarryFacts = past.CarryFacts
+		// Older runs could record tool instructions and approval facts
+		// even when every server was skipped and both tool lists are empty.
+		if !cfg.ToolEnabled && past.Facts != "" {
+			reset = true
+		}
 		if !reset && compatibleTools(past.Tools, w.Fresh.Tools) {
 			w.Current = *past
 			w.Current.Tools = slices.Clone(past.Tools)

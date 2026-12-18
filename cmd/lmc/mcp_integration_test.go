@@ -10,6 +10,7 @@ import (
 	"lmtools/internal/core"
 	"lmtools/internal/mcp"
 	"lmtools/internal/mcp/mcptest"
+	"lmtools/internal/prompts"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -407,8 +408,12 @@ func TestMCPServerFailuresAreReportedOrSkipped(t *testing.T) {
 				if !strings.Contains(stderr, `skipping optional MCP server "broken"`) {
 					t.Fatalf("stderr lacks the skip warning:\n%s", stderr)
 				}
-				if names := toolNames(t, provider.body(t, 0)); len(names) != 0 {
+				first := provider.body(t, 0)
+				if names := toolNames(t, first); len(names) != 0 {
 					t.Fatalf("skipping a server enabled tools: %v", names)
+				}
+				if systemMessageText(t, first) != prompts.DefaultSystemPrompt || strings.Contains(string(mustJSON(t, first)), "[lmc] round limit") {
+					t.Fatal("an empty tool list still prompted the model to use tools")
 				}
 				return
 			}

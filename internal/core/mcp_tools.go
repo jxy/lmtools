@@ -139,10 +139,10 @@ func MCPSystemPromptAddendum(tools MCPTools) string {
 	return out.String()
 }
 
-// ApplyMCP attaches connected servers to a run: the tools are advertised,
-// tool mode is on, and the effective system prompt carries the addendum.
+// ApplyMCP settles tool mode after optional servers and filters have
+// determined what the model can actually call.
 func ApplyMCP(opts *RequestOptions, tools MCPTools) {
 	opts.MCP = tools
-	opts.ToolEnabled = true
+	opts.ToolEnabled = (tools != nil && len(tools.Tools()) > 0) || len(GetBuiltinTools(*opts)) > 0
 	opts.EffectiveSystem = opts.GetEffectiveSystem() + MCPSystemPromptAddendum(tools)
 }
