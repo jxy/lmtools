@@ -135,12 +135,12 @@ counts as `-notebook DIR`. Use `/info` to see the active tools.
 
 | Options | Tools available before filtering |
 | --- | --- |
-| `-tool` | Local commands (`universal_command`) and image reads (`view_image`). |
+| `-tool` | Local commands (`universal_command`), background jobs and image reads (`view_image`). |
 | `-notebook DIR` | Notebook and branch history tools only. |
-| `-notebook DIR -tool` | Notebook, history and both local tools. |
+| `-notebook DIR -tool` | Notebook, history and the local tools. |
 | `-mcp-config FILE` | Only the configured MCP servers. |
 | `-notebook DIR -mcp-config FILE` | Notebook, history and the configured servers. |
-| `-tool -mcp-config FILE` | Both local tools and the configured servers. |
+| `-tool -mcp-config FILE` | Local tools and the configured servers. |
 
 If your script relied on `-mcp-config` to enable `universal_command`
 or `view_image`, **add `-tool` when upgrading**.
@@ -171,6 +171,14 @@ a slow HTTP request. `-max-tool-parallel 1` runs calls one at a time.
 At `-max-tool-rounds`, a script can resume at the printed reference with
 the same tools and empty input. [Rules and recovery](docs/tool-approval.md)
 
+#### Background commands
+
+With `-tool`, ask the model to run a long build in the background while
+it reviews the source. Each running job uses one `-max-tool-parallel` slot
+and keeps its command timeout. The model can check output, wait or cancel
+with `universal_command_background_job_control`. Job IDs last for one turn.
+Use `-tool-include universal_command` for foreground commands alone.
+
 #### MCP servers
 
 Use `-mcp-config` to connect Model Context Protocol (MCP) servers. Review
@@ -184,7 +192,7 @@ lmc -argo-user "$USER" -repl -mcp-config examples/lmc/mcp-config.json
 
 `-tool-include` and `-tool-exclude` narrow the enabled set. For example,
 add `-tool -tool-exclude view_image` to allow local commands alongside the
-server. Naming either local tool in `-tool-include` requires `-tool`.
+server. Naming a local tool in `-tool-include` requires `-tool`.
 [MCP configuration and filters](docs/tool-approval.md#mcp-configuration)
 
 ## notebook

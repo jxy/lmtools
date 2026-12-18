@@ -239,8 +239,8 @@ func TestViewImageRejectsBadArguments(t *testing.T) {
 func TestViewImageIsUnavailableOnTheLegacyArgoWire(t *testing.T) {
 	cfg := RequestOptions{Provider: constants.ProviderArgo, ArgoLegacy: true, ToolAutoApprove: true}
 	tools := GetBuiltinTools(cfg)
-	if len(tools) != 1 || tools[0].Name != UniversalCommandToolName {
-		t.Fatalf("legacy tools = %#v, want universal_command alone", tools)
+	if len(tools) != 2 || tools[0].Name != UniversalCommandToolName || tools[1].Name != JobControlToolName {
+		t.Fatalf("legacy tools = %#v, want command and job control", tools)
 	}
 
 	path := writeTestImage(t, "shot.png", pngBytes)
@@ -284,7 +284,7 @@ func TestGetBuiltinToolsNamesTheCapTheExecutorEnforces(t *testing.T) {
 				t.Fatalf("ToolImageByteLimit() = %d, want %d", got, tt.wantLimit)
 			}
 			tools := GetBuiltinTools(tt.cfg)
-			if len(tools) != 2 || tools[0].Name != UniversalCommandToolName || tools[1].Name != ViewImageToolName {
+			if len(tools) != 3 || tools[0].Name != UniversalCommandToolName || tools[1].Name != ViewImageToolName || tools[2].Name != JobControlToolName {
 				t.Fatalf("tools = %#v, want universal_command then view_image", tools)
 			}
 			for _, want := range []string{FormatByteCount(tt.wantLimit), SupportedImageMediaTypesText} {

@@ -57,6 +57,13 @@ func validateToolSelection(cfg *Config) error {
 		if included && !cfg.EnableTool {
 			return fmt.Errorf("-tool-include %s requires -tool", name)
 		}
+		if name == core.JobControlToolName && slices.Contains(cfg.ExcludedTools, core.UniversalCommandToolName) {
+			if included {
+				return fmt.Errorf("%s requires %s", name, core.UniversalCommandToolName)
+			}
+			cfg.ExcludedTools = append(cfg.ExcludedTools, name)
+			continue
+		}
 		if !cfg.EnableTool || (len(cfg.ToolInclude) > 0 && !included) || slices.Contains(cfg.ToolExclude, name) {
 			cfg.ExcludedTools = append(cfg.ExcludedTools, name)
 		}

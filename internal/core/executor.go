@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stdErrors "errors"
 	"fmt"
+	"io"
 	"lmtools/internal/constants"
 	"lmtools/internal/errors"
 	"lmtools/internal/mcp"
@@ -196,6 +197,9 @@ type Executor struct {
 	whitelistPath  string // Path to whitelist file for error messages
 	maxOutputSize  int64
 	maxParallel    int
+	slots          chan struct{}
+	background     commandJobs
+	recovering     bool
 	// maxImageBytes caps what one view_image call reads; see ToolImageByteLimit.
 	maxImageBytes int
 	// imageUnavailable, when set, is why every view_image call is refused
@@ -269,7 +273,7 @@ func (e *Executor) TakeRecordingError() error {
 }
 
 // preparedExecution is one call that passed preparation. Exactly one of
-// args, image, and mcp is set: a command carries its parsed arguments, a
+// args, image, mcp, and control is set: a command carries its parsed arguments, a
 // view_image call carries the file it already read, an MCP call carries
 // the server, tool, and arguments it resolves to.
 type preparedExecution struct {
@@ -279,6 +283,7 @@ type preparedExecution struct {
 	args             *UniversalCommandArgs
 	image            *preparedImage
 	mcp              *preparedMCP
+	control          *jobControl
 	approvalRequired bool
 	// startWarning is why the command could not start when the round was
 	// prepared; an earlier call of the round may still make it startable.
@@ -304,6 +309,7 @@ func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Execut
 		defaultTimeout: cfg.GetToolTimeout(),
 		maxOutputSize:  int64(cfg.GetToolMaxOutputBytes()),
 		maxParallel:    cfg.GetMaxToolParallel(),
+		slots:          make(chan struct{}, cfg.GetMaxToolParallel()),
 		excluded:       slices.Clone(cfg.ExcludedTools),
 		maxImageBytes:  ToolImageByteLimit(cfg),
 		log:            log,
@@ -514,7 +520,7 @@ func (c sharedFileConflict) message() string {
 // picking a winner: the model can rerun them in separate rounds or give each its
 // own file, and either way it learns why. Two readers of one file do not
 // interfere and are left alone.
-func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult) []preparedExecution {
+func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult, active ...commandFileClaim) []preparedExecution {
 	type claim struct {
 		index  int
 		path   string
@@ -542,6 +548,14 @@ func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult)
 			if files.shareable(claimed.path) {
 				continue
 			}
+			for _, prior := range active {
+				if (prior.writes || claimed.writes) && files.same(prior.path, claimed.path) {
+					results[exec.index] = ToolResult{
+						ID: exec.id, NotRun: true, Code: errors.ErrCodeInvalidInput,
+						Error: fmt.Sprintf("%q conflicts with a running background job. Wait for it to finish.", claimed.path),
+					}
+				}
+			}
 			for _, existing := range claims {
 				if existing.index == exec.index || (!existing.writes && !claimed.writes) {
 					continue
@@ -557,12 +571,15 @@ func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult)
 		}
 	}
 
-	if len(conflicts) == 0 {
+	if len(conflicts) == 0 && len(active) == 0 {
 		return prepared
 	}
 
 	remaining := prepared[:0]
 	for _, exec := range prepared {
+		if results[exec.index].NotRun {
+			continue
+		}
 		conflict, conflicted := conflicts[exec.index]
 		if !conflicted {
 			remaining = append(remaining, exec)
@@ -787,7 +804,7 @@ func newCommand(ctx context.Context, cmdArgs *UniversalCommandArgs) *exec.Cmd {
 // command that never ran. Reported as an ordinary failure it read as "Failed in
 // 0ms: chdir /no/such/dir", which describes a command that ran instantly and
 // says nothing about the zero bytes it did not write.
-func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w *outputCapture) (started bool, status string, err error) {
+func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w io.Writer, onStart func()) (started bool, status string, err error) {
 	timeout := commandTimeout(cmdArgs.Timeout, e.defaultTimeout)
 	if cmdArgs.Timeout > MaxCommandTimeoutSeconds && e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("Command timeout %ds exceeds the %ds maximum; using %v",
@@ -809,7 +826,7 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 	cmd.WaitDelay = CommandWaitDelay
 
 	// Capture streams that were not redirected to files.
-	err = runCommandWithIO(ctx, cmd, cmdArgs, w)
+	err = runCommandWithIO(ctx, cmd, cmdArgs, w, onStart)
 	// Cmd.Wait joins its cancellation goroutine. A TERM handler can
 	// finish cleanup with a normal nonzero exit. Only attribute that
 	// exit to cancellation if we actually signalled the group.
@@ -886,6 +903,9 @@ func (e *Executor) prepareSingle(ctx context.Context, call ToolCall) (preparedEx
 		result.Code = errors.ErrCodeInvalidInput
 		return preparedExecution{}, result, false
 	}
+	if call.Name == JobControlToolName {
+		return e.prepareJobControl(call)
+	}
 	if call.Name == ViewImageToolName {
 		return e.prepareViewImage(call)
 	}
@@ -915,6 +935,11 @@ func (e *Executor) prepareSingle(ctx context.Context, call ToolCall) (preparedEx
 		return preparedExecution{}, result, false
 	}
 
+	if cmdArgs.Background && slices.Contains(e.excluded, JobControlToolName) {
+		result.Error = "background requires " + JobControlToolName + " in the tool selection"
+		result.Code = errors.ErrCodeInvalidInput
+		return preparedExecution{args: cmdArgs}, result, false
+	}
 	decision := e.policy.decide(*cmdArgs)
 	switch decision {
 	case decisionAllow, decisionRequireApproval:
@@ -984,6 +1009,33 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 		markCancelledBeforeRun(&result)
 		return result
 	}
+	if exec.control != nil {
+		return exec.control.run(ctx, exec.id)
+	}
+	// A background process keeps its slot after the launching call returns.
+	// Job control never needs a slot.
+	if cmdArgs != nil && cmdArgs.Background && !e.recovering {
+		if e.slots != nil {
+			select {
+			case e.slots <- struct{}{}:
+			default:
+				return ToolResult{
+					ID: exec.id, NotRun: true, Code: errors.ErrCodeExecError,
+					Error: "all tool slots are busy. Wait for a job to finish before starting another.",
+				}
+			}
+		}
+		return e.startJob(ctx, exec)
+	}
+	if e.slots != nil {
+		select {
+		case e.slots <- struct{}{}:
+		case <-ctx.Done():
+			markCancelledBeforeRun(&result)
+			return result
+		}
+	}
+	defer e.releaseSlot()
 	if exec.image != nil {
 		return exec.image.result(exec.id)
 	}
@@ -991,7 +1043,12 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 		return e.executeMCPCall(ctx, exec)
 	}
 
-	// Start execution timer
+	return e.runCommand(ctx, exec, e.capture(exec.call), nil)
+}
+
+func (e *Executor) runCommand(ctx context.Context, exec preparedExecution, capture *outputCapture, job *commandJob) ToolResult {
+	cmdArgs := exec.args
+	result := ToolResult{ID: exec.id}
 	start := time.Now()
 
 	// Log execution start
@@ -1002,8 +1059,13 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 	}
 
 	// Execute the command
-	capture := e.capture(exec.call)
-	started, status, err := e.executeCommand(ctx, cmdArgs, capture)
+	var output io.Writer = capture
+	var onStart func()
+	if job != nil {
+		output = io.MultiWriter(capture, job)
+		onStart = func() { e.background.register(job) }
+	}
+	started, status, err := e.executeCommand(ctx, cmdArgs, output, onStart)
 
 	// Record results
 	result.Elapsed = int64(time.Since(start).Milliseconds())

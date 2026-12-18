@@ -28,7 +28,7 @@ type commandFile struct {
 
 // runCommandWithIO runs a command, captures non-redirected output up to
 // maxSize bytes, and owns all redirected file lifetimes.
-func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, cw *outputCapture) error {
+func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, cw io.Writer, onStart func()) error {
 	// Use one capped writer so non-redirected stdout and stderr retain the
 	// existing combined-output behavior.
 
@@ -49,7 +49,7 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 		return err
 	}
 
-	runErr := runCommandWithLiteralStdin(cmd, args.Stdin)
+	runErr := runCommandWithLiteralStdin(cmd, args.Stdin, onStart)
 	if stdErrors.Is(runErr, exec.ErrWaitDelay) {
 		// Reached only when the command itself succeeded, which is precisely
 		// the case that used to be reported as an unqualified success after an
@@ -77,9 +77,18 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 // can remain blocked after the direct process exits when a descendant inherits
 // the pipe without reading it. StdinPipe is closed by Cmd.Wait on process exit,
 // and the wrapped command cancellation also releases a blocked write.
-func runCommandWithLiteralStdin(cmd *exec.Cmd, stdin *string) error {
+func runCommandWithLiteralStdin(cmd *exec.Cmd, stdin *string, onStart func()) error {
+	run := func() error {
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		if onStart != nil {
+			onStart()
+		}
+		return cmd.Wait()
+	}
 	if stdin == nil {
-		return cmd.Run()
+		return run()
 	}
 
 	pipe, err := cmd.StdinPipe()
@@ -102,7 +111,7 @@ func runCommandWithLiteralStdin(cmd *exec.Cmd, stdin *string) error {
 			return cancelErr
 		}
 	}
-	runErr := cmd.Run()
+	runErr := run()
 	_ = pipe.Close()
 	<-copyDone
 	return runErr

@@ -55,25 +55,25 @@ func TestAdvertisedTools(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true, MCP: tools})); got != "universal_command,view_image,mcp__github__list_issues,mcp__github__create_issue" {
+	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true, MCP: tools})); got != "universal_command,view_image,"+JobControlToolName+",mcp__github__list_issues,mcp__github__create_issue" {
 		t.Fatalf("advertised = %s", got)
 	}
-	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true, ArgoLegacy: true, MCP: tools})); got != "universal_command,mcp__github__list_issues,mcp__github__create_issue" {
+	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true, ArgoLegacy: true, MCP: tools})); got != "universal_command,"+JobControlToolName+",mcp__github__list_issues,mcp__github__create_issue" {
 		t.Fatalf("advertised on legacy Argo = %s", got)
 	}
-	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true})); got != "universal_command,view_image" {
+	if got := names(AdvertisedTools(RequestOptions{ToolEnabled: true})); got != "universal_command,view_image,"+JobControlToolName {
 		t.Fatalf("advertised without MCP = %s", got)
 	}
 
 	defs := AdvertisedTools(RequestOptions{ToolEnabled: true, MCP: tools})
-	if got := ConvertToolsToAnthropicTyped(defs); len(got) != 4 || got[2].Name != "mcp__github__list_issues" {
+	if got := ConvertToolsToAnthropicTyped(defs); len(got) != 5 || got[3].Name != "mcp__github__list_issues" {
 		t.Fatalf("anthropic tools = %#v", got)
 	}
-	if got := ConvertToolsToOpenAITyped(defs); len(got) != 4 || got[2].Function.Name != "mcp__github__list_issues" {
+	if got := ConvertToolsToOpenAITyped(defs); len(got) != 5 || got[3].Function.Name != "mcp__github__list_issues" {
 		t.Fatalf("openai tools = %#v", got)
 	}
 	google := ConvertToolsToGoogleTyped(defs)
-	if len(google) != 1 || len(google[0].FunctionDeclarations) != 4 || google[0].FunctionDeclarations[2].Name != "mcp__github__list_issues" {
+	if len(google) != 1 || len(google[0].FunctionDeclarations) != 5 || google[0].FunctionDeclarations[3].Name != "mcp__github__list_issues" {
 		t.Fatalf("google tools = %#v", google)
 	}
 }

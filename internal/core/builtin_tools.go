@@ -11,6 +11,8 @@ import (
 // silently to a generic result rather than failing.
 const UniversalCommandToolName = "universal_command"
 
+const JobControlToolName = "universal_command_background_job_control"
+
 // ViewImageToolName is the name of the built-in image tool, dispatched and
 // rendered on the same way as UniversalCommandToolName.
 const ViewImageToolName = "view_image"
@@ -21,7 +23,7 @@ type ViewImageArgs struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// GetBuiltinTools lists the tools -tool advertises: universal_command, and
+// GetBuiltinTools lists the command and job control tools, plus
 // view_image on every wire but the legacy Argo one, which has not been shown
 // to accept the content arrays an image result needs, less whatever the run
 // withholds through ExcludedTools. The image tool names the cap it loads
@@ -30,17 +32,20 @@ type ViewImageArgs struct {
 func GetBuiltinTools(cfg RequestOptions) []ToolDefinition {
 	var tools []ToolDefinition
 	if !cfg.ExcludesTool(UniversalCommandToolName) {
-		tools = append(tools, GetBuiltinUniversalCommandTool()...)
+		tools = append(tools, commandDefinition(!cfg.ExcludesTool(JobControlToolName)))
 	}
 	if !cfg.ArgoLegacy && !cfg.ExcludesTool(ViewImageToolName) {
 		tools = append(tools, GetBuiltinViewImageTool(ToolImageByteLimit(cfg)))
+	}
+	if !cfg.ExcludesTool(UniversalCommandToolName) && !cfg.ExcludesTool(JobControlToolName) {
+		tools = append(tools, jobControlDefinition())
 	}
 	return tools
 }
 
 // BuiltinToolNames are the built-in tools in the order they are advertised,
 // which is the order -tool-include and -tool-exclude report them in.
-var BuiltinToolNames = []string{UniversalCommandToolName, ViewImageToolName}
+var BuiltinToolNames = []string{UniversalCommandToolName, ViewImageToolName, JobControlToolName}
 
 // ToolSystemPromptFor is the built-in system prompt of a run with tools:
 // its opening and its tool text, as ToolPrompt gives them.
@@ -118,6 +123,7 @@ type UniversalCommandArgs struct {
 	Environ    map[string]string `json:"environ,omitempty"`
 	Workdir    string            `json:"workdir,omitempty"`
 	Timeout    int               `json:"timeout,omitempty"`
+	Background bool              `json:"background,omitempty"`
 	Stdin      *string           `json:"stdin,omitempty"`
 	StdinFile  string            `json:"stdin_file,omitempty"`
 	StdoutFile string            `json:"stdout_file,omitempty"`
@@ -126,56 +132,77 @@ type UniversalCommandArgs struct {
 
 // GetBuiltinUniversalCommandTool returns the built-in universal_command tool definition
 func GetBuiltinUniversalCommandTool() []ToolDefinition {
-	return []ToolDefinition{
-		{
-			Name:        UniversalCommandToolName,
-			Description: "Run one argv command directly without a shell, with optional environment, workdir, stdin, timeout, and file redirection",
-			InputSchema: map[string]interface{}{
-				"type": "object",
-				"properties": map[string]interface{}{
-					"command": map[string]interface{}{
-						"type": "array",
-						"items": map[string]interface{}{
-							"type": "string",
-						},
-						"description": "Argument vector: executable followed by its arguments; shell syntax is not interpreted",
-					},
-					"environ": map[string]interface{}{
-						"type":        "object",
-						"description": "Environment variables added to the inherited process environment",
-						"additionalProperties": map[string]interface{}{
-							"type": "string",
-						},
-					},
-					"workdir": map[string]interface{}{
-						"type":        "string",
-						"description": "Working directory for the process and relative file paths",
-					},
-					"stdin": map[string]interface{}{
-						"type":        "string",
-						"description": "Literal standard input; do not combine with stdin_file",
-					},
-					"stdin_file": map[string]interface{}{
-						"type": "string",
-						"description": "File streamed to standard input; relative to workdir; do not combine with stdin, and do not name the same regular file as an output." +
-							" Must name an existing regular file directly, not a symlink or FIFO. The only non-regular sources accepted are " +
-							constants.PermittedCommandDevicesText + "; /dev/stdin and the like are rejected",
-					},
-					"stdout_file": map[string]interface{}{
-						"type":        "string",
-						"description": "Write stdout" + outputRedirectDescription,
-					},
-					"stderr_file": map[string]interface{}{
-						"type":        "string",
-						"description": "Write stderr" + outputRedirectDescription,
-					},
-					"timeout": map[string]interface{}{
-						"type":        "integer",
-						"description": fmt.Sprintf("Maximum runtime in seconds. Omit to use this run’s default. Values above %d are limited to %d.", MaxCommandTimeoutSeconds, MaxCommandTimeoutSeconds),
-					},
-				},
-				"required": []string{"command"},
+	return []ToolDefinition{commandDefinition(true)}
+}
+
+func commandDefinition(background bool) ToolDefinition {
+	properties := map[string]any{
+		"command": map[string]interface{}{
+			"type": "array",
+			"items": map[string]interface{}{
+				"type": "string",
 			},
+			"description": "Argument vector: executable followed by its arguments; shell syntax is not interpreted",
+		},
+		"environ": map[string]interface{}{
+			"type":        "object",
+			"description": "Environment variables added to the inherited process environment",
+			"additionalProperties": map[string]interface{}{
+				"type": "string",
+			},
+		},
+		"workdir": map[string]interface{}{
+			"type":        "string",
+			"description": "Working directory for the process and relative file paths",
+		},
+		"stdin": map[string]interface{}{
+			"type":        "string",
+			"description": "Literal standard input; do not combine with stdin_file",
+		},
+		"stdin_file": map[string]interface{}{
+			"type": "string",
+			"description": "File streamed to standard input; relative to workdir; do not combine with stdin, and do not name the same regular file as an output." +
+				" Must name an existing regular file directly, not a symlink or FIFO. The only non-regular sources accepted are " +
+				constants.PermittedCommandDevicesText + "; /dev/stdin and the like are rejected",
+		},
+		"stdout_file": map[string]interface{}{
+			"type":        "string",
+			"description": "Write stdout" + outputRedirectDescription,
+		},
+		"stderr_file": map[string]interface{}{
+			"type":        "string",
+			"description": "Write stderr" + outputRedirectDescription,
+		},
+		"timeout": map[string]interface{}{
+			"type":        "integer",
+			"description": fmt.Sprintf("Maximum runtime in seconds. Omit to use this run’s default. Values above %d are limited to %d.", MaxCommandTimeoutSeconds, MaxCommandTimeoutSeconds),
+		},
+	}
+	if background {
+		properties["background"] = map[string]any{
+			"type":        "boolean",
+			"description": "Start a job while doing independent work. Use " + JobControlToolName + " to check, wait or cancel. Jobs last for this turn.",
+		}
+	}
+	return ToolDefinition{
+		Name:        UniversalCommandToolName,
+		Description: "Run one argv command directly without a shell, with optional environment, workdir, stdin, timeout, and file redirection",
+		InputSchema: map[string]any{"type": "object", "properties": properties, "required": []string{"command"}},
+	}
+}
+
+func jobControlDefinition() ToolDefinition {
+	return ToolDefinition{
+		Name:        JobControlToolName,
+		Description: "Manage a job started by universal_command with background=true. Status includes recent output. Wait for a needed result instead of polling. Cancel stops the job.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"id":     map[string]any{"type": "integer", "minimum": 1},
+				"action": map[string]any{"type": "string", "enum": []string{"status", "wait", "cancel"}},
+			},
+			"required":             []string{"id", "action"},
+			"additionalProperties": false,
 		},
 	}
 }

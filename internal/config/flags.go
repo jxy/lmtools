@@ -200,7 +200,7 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.StringVar(&cfg.ImageDetail, "image-detail", "", "OpenAI detail hint for every -image: auto, low, high")
 
 	// Tool Options
-	fs.BoolVar(&cfg.EnableTool, "tool", false, "enable universal_command with direct execvpe-style execution (no shell) and view_image, which returns an image file to the model")
+	fs.BoolVar(&cfg.EnableTool, "tool", false, "enable universal_command (no shell), background jobs and view_image")
 	fs.DurationVar(&cfg.ToolTimeout, "tool-timeout", core.DefaultToolTimeout, "timeout per command")
 	fs.StringVar(&cfg.ToolWhitelist, "tool-whitelist", "", "path to JSON command-rule whitelist; redirected calls require exact object rules")
 	fs.StringVar(&cfg.ToolBlacklist, "tool-blacklist", "", "path to JSON command-rule blacklist; matches are always denied")
@@ -210,7 +210,7 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
 	fs.IntVar(&cfg.ToolMaxOutputBytes, "tool-max-output-bytes", int(core.DefaultMaxOutputSize), "maximum captured output bytes per command")
 	fs.Var(mcpConfigFlag{paths: &cfg.MCPConfigPaths}, "mcp-config", "load servers from an mcpServers JSON file (repeatable). Add -tool for local commands and image reads")
-	fs.Var(selectorFlag{flag: "-tool-include", names: &cfg.ToolInclude}, "tool-include", "advertise only these tools: universal_command, view_image, an MCP server, or server/tool; comma separated, repeatable")
+	fs.Var(selectorFlag{flag: "-tool-include", names: &cfg.ToolInclude}, "tool-include", "advertise only these tools: "+strings.Join(core.BuiltinToolNames, ", ")+", an MCP server, or server/tool; comma separated, repeatable")
 	fs.Var(selectorFlag{flag: "-tool-exclude", names: &cfg.ToolExclude}, "tool-exclude", "withhold these tools, in the same form as -tool-include; an excluded server is never started")
 
 	// Configuration

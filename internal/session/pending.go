@@ -231,7 +231,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 		for j, i := range toRun {
 			runCalls[j] = calls[i]
 		}
-		runResults := executor.ExecuteParallel(ctx, runCalls, ui)
+		runResults := executor.ExecutePending(ctx, runCalls, ui)
 		for j, i := range toRun {
 			results[i] = runResults[j]
 		}

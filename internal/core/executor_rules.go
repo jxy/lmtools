@@ -90,6 +90,7 @@ type commandRule struct {
 	// that names an empty environment, which for a denial is the wildcard again
 	// (it demands nothing) and for a grant is what any rule already means.
 	environ    map[string]string
+	background *bool
 	stdin      *bool
 	stdinFile  *string
 	stdoutFile *string
@@ -106,14 +107,16 @@ func (r commandRule) matches(args UniversalCommandArgs) bool {
 	case matchAnyCall:
 		return true
 	case matchNamedChannelSubset:
-		return matchesNamedString(r.workdir, args.Workdir) &&
+		return (r.background == nil || *r.background == args.Background) &&
+			matchesNamedString(r.workdir, args.Workdir) &&
 			matchesNamedEnviron(r.environ, args.Environ) &&
 			matchesNamedStdin(r.stdin, args.Stdin) &&
 			matchesNamedString(r.stdinFile, args.StdinFile) &&
 			matchesNamedString(r.stdoutFile, args.StdoutFile) &&
 			matchesNamedString(r.stderrFile, args.StderrFile)
 	case matchExactChannels:
-		return optionalString(r.workdir) == args.Workdir &&
+		return (r.background != nil && *r.background) == args.Background &&
+			optionalString(r.workdir) == args.Workdir &&
 			allowsEnviron(r.environ, args.Environ) &&
 			allowsStdin(r.stdin, args.Stdin) &&
 			optionalString(r.stdinFile) == args.StdinFile &&
@@ -175,7 +178,7 @@ func imagePathWithin(rulePath, callPath string) bool {
 }
 
 // isBareCommand reports whether the call carries none of the channels a rule
-// has to name before a grant covers it: environ, literal stdin, and the three
+// has to name before a grant covers it: background, environ, stdin, and the three
 // file redirections. An array rule grants a call only when this holds, and
 // suggestedCommandRuleJSON uses the same answer to decide whether an array rule
 // can express the call at all. Those two have to agree — a denial that printed
@@ -189,7 +192,7 @@ func imagePathWithin(rulePath, callPath string) bool {
 // be written down; counting workdir here would leave a call that carries
 // nothing else with no rule that admits it and no suggestion worth printing.
 func (a UniversalCommandArgs) isBareCommand() bool {
-	return len(a.Environ) == 0 &&
+	return !a.Background && len(a.Environ) == 0 &&
 		a.Stdin == nil &&
 		a.StdinFile == "" &&
 		a.StdoutFile == "" &&
@@ -308,6 +311,7 @@ type commandRuleJSON struct {
 	Tool       string            `json:"tool,omitempty"`
 	Path       *string           `json:"path,omitempty"`
 	Command    []string          `json:"command,omitempty"`
+	Background *bool             `json:"background,omitempty"`
 	Environ    map[string]string `json:"environ,omitempty"`
 	Workdir    *string           `json:"workdir,omitempty"`
 	Stdin      *bool             `json:"stdin,omitempty"`
@@ -371,13 +375,14 @@ func parseCommandRule(line string, arrayRuleMode ruleMatchMode) (commandRule, er
 	// An object rule has to narrow something an array rule cannot say, or it is
 	// an array rule with extra syntax. environ counts: a call may carry it and
 	// nothing else, and that call needs a rule that admits it.
-	if object.Environ == nil && object.Stdin == nil && object.StdinFile == nil &&
+	if object.Background == nil && object.Environ == nil && object.Stdin == nil && object.StdinFile == nil &&
 		object.StdoutFile == nil && object.StderrFile == nil {
-		return commandRule{}, fmt.Errorf("command object must include environ, stdin, stdin_file, stdout_file, or stderr_file")
+		return commandRule{}, fmt.Errorf("command object must include environ, stdin, stdin_file, stdout_file, stderr_file, or background")
 	}
 
 	return commandRule{
 		command:    object.Command,
+		background: object.Background,
 		workdir:    object.Workdir,
 		environ:    object.Environ,
 		stdin:      object.Stdin,
@@ -396,7 +401,7 @@ func parseImageRule(object commandRuleJSON, arrayRuleMode ruleMatchMode) (comman
 	if object.Tool != ViewImageToolName {
 		return commandRule{}, fmt.Errorf("unknown tool %q: only %s takes a tool rule", object.Tool, ViewImageToolName)
 	}
-	if len(object.Command) > 0 || object.Environ != nil || object.Workdir != nil || object.Stdin != nil ||
+	if len(object.Command) > 0 || object.Background != nil || object.Environ != nil || object.Workdir != nil || object.Stdin != nil ||
 		object.StdinFile != nil || object.StdoutFile != nil || object.StderrFile != nil {
 		return commandRule{}, fmt.Errorf("a %s rule accepts tool and path alone", ViewImageToolName)
 	}
@@ -423,7 +428,7 @@ func suggestedImageRuleJSON(args ViewImageArgs) string {
 // channel and the image path are refused so a rule cannot be read two
 // ways. There is no array form, because an array is an argv prefix.
 func parseMCPRule(object commandRuleJSON, arrayRuleMode ruleMatchMode) (commandRule, error) {
-	if len(object.Command) > 0 || object.Environ != nil || object.Workdir != nil || object.Stdin != nil ||
+	if len(object.Command) > 0 || object.Background != nil || object.Environ != nil || object.Workdir != nil || object.Stdin != nil ||
 		object.StdinFile != nil || object.StdoutFile != nil || object.StderrFile != nil || object.Path != nil {
 		return commandRule{}, fmt.Errorf("an mcp rule accepts mcp and tool alone")
 	}
@@ -476,6 +481,9 @@ func suggestedCommandRuleJSON(args *UniversalCommandArgs) string {
 	// only the fields the call actually carries are named, so the rule stays as
 	// narrow as the call.
 	object := commandRuleJSON{Command: args.Command}
+	if args.Background {
+		object.Background = &args.Background
+	}
 	if len(args.Environ) > 0 {
 		object.Environ = args.Environ
 	}

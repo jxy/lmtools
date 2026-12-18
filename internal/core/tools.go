@@ -117,6 +117,7 @@ type ToolCall struct {
 
 // ToolResult represents the result of executing a tool
 type ToolResult struct {
+	BackgroundJob int        `json:"background_job,omitempty"`
 	Handoff       bool       `json:"handoff,omitempty"`
 	Round         *RoundInfo `json:"-"`
 	CommandStatus string     `json:"command_status,omitempty"`
@@ -277,6 +278,8 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 	if err != nil {
 		return finish(fmt.Errorf("failed to create executor: %w", err))
 	}
+
+	defer executor.Close()
 
 	// claim owns the calls of the round about to run. It is taken before the
 	// message holding them commits and released once their results commit,

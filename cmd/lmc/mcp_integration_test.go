@@ -199,7 +199,7 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 
 	first := provider.body(t, 0)
 	names := toolNames(t, first)
-	if len(names) != 3 || names[0] != core.UniversalCommandToolName || names[1] != core.ViewImageToolName || names[2] != toolName {
+	if len(names) != 4 || names[0] != core.UniversalCommandToolName || names[1] != core.ViewImageToolName || names[2] != core.JobControlToolName || names[3] != toolName {
 		t.Fatalf("advertised tools = %v", names)
 	}
 	system := systemMessageText(t, first)

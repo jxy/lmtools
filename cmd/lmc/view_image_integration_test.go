@@ -179,8 +179,8 @@ func TestViewImageToolOnChatWireSendsTheFileBackAndTheSessionKeepsIt(t *testing.
 	}
 
 	names := toolNames(t, server.body(t, 0))
-	if len(names) != 2 || names[0] != core.UniversalCommandToolName || names[1] != core.ViewImageToolName {
-		t.Fatalf("advertised tools = %v, want universal_command and view_image", names)
+	if len(names) != 3 || names[0] != core.UniversalCommandToolName || names[1] != core.ViewImageToolName || names[2] != core.JobControlToolName {
+		t.Fatalf("advertised tools = %v, want command, image and job control", names)
 	}
 
 	messages := server.body(t, 1)["messages"].([]interface{})

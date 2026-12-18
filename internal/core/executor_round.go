@@ -20,7 +20,7 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 		r.show(ctx, ui)
 	}
 	r.approve(ctx, ui)
-	prepared := rejectSharedOutputFiles(r.runnable(), r.results)
+	prepared := rejectSharedOutputFiles(r.runnable(), r.results, e.background.files()...)
 	if len(prepared) == 0 && ctx.Err() != nil {
 		// A round the operator cancelled before anything ran has nothing to
 		// show: every result says the same thing, and the turn reports it once.
@@ -56,8 +56,21 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 			}
 		}()
 	}
+	// Service controls even if a foreground call is waiting on a full
+	// pool. In particular, cancel must be able to unblock a wait.
 	for _, exec := range prepared {
-		jobs <- exec
+		if exec.control != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				r.run(ctx, exec, feed)
+			}()
+		}
+	}
+	for _, exec := range prepared {
+		if exec.control == nil {
+			jobs <- exec
+		}
 	}
 	close(jobs)
 	wg.Wait()

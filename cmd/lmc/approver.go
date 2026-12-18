@@ -138,7 +138,11 @@ func toolQuestion(ctx context.Context, ask, eofNotice, cancelNotice string, ente
 // commandName names a command inside a question by its program.
 func commandName(args core.UniversalCommandArgs) string {
 	call := core.ToolCall{Name: core.UniversalCommandToolName}
-	return core.ToolCallDisplayName(call, &args)
+	name := core.ToolCallDisplayName(call, &args)
+	if args.Background {
+		name += " in the background"
+	}
+	return name
 }
 
 // discardedInputNotice reports a complete line that was typed before a

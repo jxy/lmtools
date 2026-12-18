@@ -32,6 +32,7 @@ func TestBuiltinUniversalCommandIncludesStdioFields(t *testing.T) {
 		"stdout_file": "string",
 		"stderr_file": "string",
 		"timeout":     "integer",
+		"background":  "boolean",
 	}
 	for name, wantType := range wantTypes {
 		property, ok := properties[name].(map[string]interface{})
@@ -69,8 +70,8 @@ func TestGetBuiltinToolsHonoursTheExclusions(t *testing.T) {
 		cfg  RequestOptions
 		want string
 	}{
-		{name: "nothing excluded", cfg: RequestOptions{}, want: "universal_command,view_image"},
-		{name: "image excluded", cfg: RequestOptions{ExcludedTools: []string{ViewImageToolName}}, want: "universal_command"},
+		{name: "nothing excluded", cfg: RequestOptions{}, want: "universal_command,view_image," + JobControlToolName},
+		{name: "image excluded", cfg: RequestOptions{ExcludedTools: []string{ViewImageToolName}}, want: "universal_command," + JobControlToolName},
 		{name: "command excluded", cfg: RequestOptions{ExcludedTools: []string{UniversalCommandToolName}}, want: "view_image"},
 		{name: "both excluded", cfg: RequestOptions{ExcludedTools: BuiltinToolNames}, want: ""},
 		{name: "legacy wire and command excluded", cfg: RequestOptions{ArgoLegacy: true, ExcludedTools: []string{UniversalCommandToolName}}, want: ""},

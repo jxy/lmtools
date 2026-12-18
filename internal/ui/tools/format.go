@@ -268,6 +268,9 @@ func (ui *CLIToolUI) showCallLines(prefix string, call core.ToolCall, args *core
 
 	if args != nil && len(args.Command) > 0 {
 		ui.showCommand(prefix, args.Command)
+		if args.Background {
+			t.line(DetailIndent + "Background: true")
+		}
 		if args.Workdir != "" {
 			t.line(DetailIndent + "Workdir: " + core.MarshalJSONForDisplay(args.Workdir))
 		}
@@ -502,6 +505,10 @@ func formatToolResult(notifier core.Notifier, options Options, index, total int,
 	if call.Name != "" || call.MCPServer != "" {
 		name += " " + core.ToolCallDisplayName(call, args)
 		prefix = name + ":"
+	}
+	if result.BackgroundJob > 0 {
+		t.line(fmt.Sprintf("%s Started background job %d", prefix, result.BackgroundJob))
+		return
 	}
 	if call.Name == core.ViewImageToolName && result.Error == "" && len(result.Images) > 0 {
 		// The question named the file, type, and size; the result only has

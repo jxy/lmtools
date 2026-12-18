@@ -17,23 +17,42 @@ A command blacklist alone cannot bound everything a program can do.
 
 | Rule | In a whitelist | In a blacklist |
 | --- | --- | --- |
-| `["sort"]` | Allow that prefix with no literal stdin, added environment, or redirection. Any working directory matches. | Deny that prefix with any working directory, input, environment, or redirection. |
+| `["sort"]` | Allow that prefix in the foreground with no literal stdin, added environment, or redirection. Any working directory matches. | Deny that prefix with any working directory, input, environment, or redirection. |
 | `{"command":["sort"],"stdout_file":"sorted.txt"}` | Allow that prefix with exactly this output path, the default working directory, and no other input, redirection, or added environment. | Deny that prefix whenever it writes stdout to this path, including calls with other fields. |
 | `{"command":["make"],"environ":{"CC":"clang"}}` | Allow that prefix with exactly this environment addition. | Deny that prefix when it adds this variable with this value, including alongside other variables. |
+
+### Background jobs
+
+`{"command":["make","test"],"background":true}` grants a background run
+of that prefix. A successful launch returns an ID. The model can use
+`universal_command_background_job_control` with that `id` and an `action`
+of `status`, `wait` or `cancel` without a second approval. Status shows recent
+output while running. All three actions return the usual command result
+once the job ends.
+
+A job keeps a parallel slot and its file redirections until it ends.
+When all slots are busy, a new background launch is refused. Job control
+remains available. Interrupting the turn stops its jobs. A resume can
+recover a recorded launch, but job IDs and processes belong to the original
+turn. A pending command approved on resume runs to completion there.
+
+Include both tool names when filtering for background commands. Excluding
+the control tool disables `background` on `universal_command`.
 
 ### Command object fields
 
 | Field | Value and matching |
 | --- | --- |
 | `command` | Required nonempty array of strings. Both lists treat it as an argument prefix. |
-| `workdir` | Working directory as supplied by the call. Can be pinned alongside an input, redirection, or environment field. |
+| `background` | A whitelist grants background execution only with `true`. A blacklist matches both modes when omitted, or the specified mode when present. |
+| `workdir` | Working directory as supplied by the call. Can be pinned alongside a background, input, redirection, or environment field. |
 | `environ` | Map of variable names to string values that the call adds or overrides. |
 | `stdin` | Boolean permission for literal input. In a whitelist, `true` allows any literal input for this prefix, including a call with no literal input. Omitted or `false` requires absence. In a blacklist, `true` matches input present and `false` matches input absent. |
 | `stdin_file` | Path to use as standard input. A command can use either a literal `stdin` string or a file. |
 | `stdout_file` | Path to receive stdout. |
 | `stderr_file` | Path to receive stderr. |
 
-An object needs `command` plus at least one of `environ`, `stdin`,
+An object needs `command` plus at least one of `background`, `environ`, `stdin`,
 `stdin_file`, `stdout_file`, or `stderr_file`. An object containing only
 `command` and `workdir` fails to load. File paths must be nonempty. The
 loader rejects unknown fields. A call can set its own `timeout` in seconds,
@@ -139,7 +158,7 @@ the flag to combine files with distinct server names. Context settings
 reserve `history`, and an attached notebook reserves `notebook`. This also
 applies when you inherit those settings on resume.
 
-Only `-tool` enables the built-in `universal_command` and `view_image` tools.
+Only `-tool` enables local commands, job control and image reads.
 A whitelist or `-tool-auto-approve` controls which calls can run without asking.
 Servers can still access resources allowed by their own configuration.
 

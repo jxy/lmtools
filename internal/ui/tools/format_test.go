@@ -1137,3 +1137,14 @@ func TestCLIToolUISpellsOutControlsFromTheModel(t *testing.T) {
 		t.Fatalf("a control reached the terminal: %q", got)
 	}
 }
+
+func TestBackgroundCommandReviewAndStart(t *testing.T) {
+	n := newFormatTestNotifier()
+	ui := NewCLIToolUI(n)
+	call := commandCall(t, "job", []string{"sleep", "30"}, core.UniversalCommandArgs{Background: true})
+	ui.ShowCall(0, 1, call, nil)
+	ui.ResultReady(0, 1, call, core.ToolResult{ID: "job", BackgroundJob: 2})
+	if text := n.out.String(); !strings.Contains(text, "Background: true") || !strings.Contains(text, "Started background job 2") || strings.Contains(text, "Completed") {
+		t.Fatal(text)
+	}
+}

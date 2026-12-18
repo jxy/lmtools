@@ -31,9 +31,9 @@ func TestToolSelectionSettlesBuiltinToolsAndThePrompt(t *testing.T) {
 		wantSystem   string
 	}{
 		{name: "exclude the image tool", args: []string{"-tool-exclude", "view_image"}, wantExcluded: "view_image", wantSystem: prompts.ToolSystemPrompt},
-		{name: "include the image tool alone", args: []string{"-tool-include", "view_image"}, wantExcluded: "universal_command", wantSystem: prompts.ToolSystemPromptWithoutCommand},
-		{name: "include both", args: []string{"-tool-include", "view_image, universal_command"}, wantExcluded: "", wantSystem: prompts.ToolSystemPrompt},
-		{name: "repeat and split", args: []string{"-tool-include", "universal_command,view_image", "-tool-exclude", "universal_command"}, wantExcluded: "universal_command", wantSystem: prompts.ToolSystemPromptWithoutCommand},
+		{name: "include the image tool alone", args: []string{"-tool-include", "view_image"}, wantExcluded: "universal_command," + core.JobControlToolName, wantSystem: prompts.ToolSystemPromptWithoutCommand},
+		{name: "include both", args: []string{"-tool-include", "view_image, universal_command"}, wantExcluded: core.JobControlToolName, wantSystem: prompts.ToolSystemPrompt},
+		{name: "repeat and split", args: []string{"-tool-include", "universal_command,view_image", "-tool-exclude", "universal_command"}, wantExcluded: "universal_command," + core.JobControlToolName, wantSystem: prompts.ToolSystemPromptWithoutCommand},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := ParseFlags(append([]string{"-argo-user", "testuser", "-tool"}, tt.args...))
@@ -83,7 +83,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 	}{
 		{
 			name: "include a server and a tool of another", args: []string{"-tool-include", "beta,gamma/keep"},
-			wantServers: "beta,gamma", wantExcluded: "universal_command,view_image",
+			wantServers: "beta,gamma", wantExcluded: strings.Join(core.BuiltinToolNames, ","),
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; len(sel.Include) != 0 || len(sel.Exclude) != 0 {
 					t.Fatalf("beta selection = %+v, want every tool", sel)
@@ -98,7 +98,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 		},
 		{
 			name: "a whole server named beside its tools keeps every tool", args: []string{"-tool", "-tool-include", "gamma/one,gamma,universal_command"},
-			wantServers: "gamma", wantExcluded: "view_image",
+			wantServers: "gamma", wantExcluded: "view_image," + core.JobControlToolName,
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; len(sel.Include) != 0 {
 					t.Fatalf("gamma selection = %+v, want every tool", sel)
@@ -107,7 +107,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 		},
 		{
 			name: "exclude a server and a tool of another", args: []string{"-tool-exclude", "alpha", "-tool-exclude", "beta/y"},
-			wantServers: "beta,gamma", wantExcluded: "universal_command,view_image",
+			wantServers: "beta,gamma", wantExcluded: strings.Join(core.BuiltinToolNames, ","),
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; strings.Join(sel.Exclude, ",") != "y" || len(sel.Include) != 0 {
 					t.Fatalf("beta selection = %+v, want y excluded", sel)
@@ -119,7 +119,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 		},
 		{
 			name: "exclude wins over include", args: []string{"-tool-include", "alpha,beta/x", "-tool-exclude", "alpha,beta/x"},
-			wantServers: "beta", wantExcluded: "universal_command,view_image",
+			wantServers: "beta", wantExcluded: strings.Join(core.BuiltinToolNames, ","),
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; strings.Join(sel.Include, ",") != "x" || strings.Join(sel.Exclude, ",") != "x" {
 					t.Fatalf("beta selection = %+v", sel)
@@ -128,7 +128,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 		},
 		{
 			name: "including a local tool alone omits every server", args: []string{"-tool", "-tool-include", "universal_command"},
-			wantServers: "", wantExcluded: "view_image",
+			wantServers: "", wantExcluded: "view_image," + core.JobControlToolName,
 		},
 		{
 			name: "excluding every server leaves the built-in tools", args: []string{"-tool", "-tool-exclude", "alpha,beta,gamma"},
@@ -173,6 +173,7 @@ func TestToolSelectionRejections(t *testing.T) {
 		{name: "nothing before the slash", args: []string{"-mcp-config", path, "-tool-exclude", "/x"}, want: "names no tool or server"},
 		{name: "nothing left", args: []string{"-tool", "-tool-exclude", "universal_command,view_image"}, want: "leave the run without a tool"},
 		{name: "nothing left with servers", args: []string{"-mcp-config", path, "-tool-include", "alpha", "-tool-exclude", "alpha"}, want: "leave the run without a tool"},
+		{name: "job control needs command", args: []string{"-tool", "-tool-include", core.JobControlToolName}, want: "requires universal_command"},
 		{name: "local tools off by default", args: []string{"-tool-include", "universal_command"}, want: "universal_command requires -tool"},
 		{name: "command needs opt-in", args: []string{"-mcp-config", path, "-tool-include", "beta,universal_command"}, want: "universal_command requires -tool"},
 		{name: "image needs opt-in", args: []string{"-notebook", t.TempDir(), "-tool-include", "view_image"}, want: "view_image requires -tool"},

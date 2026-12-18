@@ -169,7 +169,7 @@ func TestParseFlagsCustom(t *testing.T) {
 			Provider: "argo",
 		},
 		OpenAIResponses:    true,
-		ExcludedTools:      []string{"universal_command", "view_image"},
+		ExcludedTools:      []string{"universal_command", "view_image", "universal_command_background_job_control"},
 		System:             "sys",
 		Change:             session.Change{System: &sys},
 		Settings:           session.Settings{System: &sys},

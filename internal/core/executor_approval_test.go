@@ -266,8 +266,8 @@ func TestCommandRuleObjectRejectsAmbiguousFields(t *testing.T) {
 		{name: "unknown field", rule: `{"command":["sort"],"stdout":"out.txt"}`, want: "unknown field"},
 		{name: "empty stdin file", rule: `{"command":["sort"],"stdin_file":""}`, want: `field "stdin_file" cannot be empty`},
 		{name: "empty stdout file", rule: `{"command":["sort"],"stdout_file":""}`, want: `field "stdout_file" cannot be empty`},
-		{name: "no redirection", rule: `{"command":["sort"]}`, want: "must include environ, stdin, stdin_file, stdout_file, or stderr_file"},
-		{name: "workdir only", rule: `{"command":["sort"],"workdir":"/tmp"}`, want: "must include environ, stdin, stdin_file, stdout_file, or stderr_file"},
+		{name: "no redirection", rule: `{"command":["sort"]}`, want: "must include environ, stdin, stdin_file, stdout_file, stderr_file, or background"},
+		{name: "workdir only", rule: `{"command":["sort"],"workdir":"/tmp"}`, want: "must include environ, stdin, stdin_file, stdout_file, stderr_file, or background"},
 		{name: "empty command", rule: `{"command":[],"stdout_file":"out.txt"}`, want: "empty command array"},
 		{name: "not JSON rule", rule: `sort`, want: "JSON command array or object"},
 	}
