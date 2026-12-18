@@ -31,6 +31,7 @@ type responsePresenter struct {
 	answerLabel    string
 	progress       presenterProgress
 	lastIncomplete bool
+	holdAnswer     bool
 	// separate keeps a note off the end of an answer on the screen both
 	// share; newResponsePresenter sets it.
 	separate bool
@@ -226,8 +227,15 @@ func (p *responsePresenter) writeThinking(text string) {
 	p.thinking.write(text)
 }
 
+func (p *responsePresenter) writeHeldAnswer(text string) {
+	if p.holdAnswer {
+		p.holdAnswer = false
+		p.writeAnswer(text)
+	}
+}
+
 func (p *responsePresenter) writeAnswer(text string) {
-	if text == "" {
+	if p.holdAnswer || text == "" {
 		return
 	}
 	if (!p.answerWritten || p.answerLabelNeeded) && p.answerLabel != "" {

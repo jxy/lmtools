@@ -40,6 +40,7 @@ type matrix struct {
 	replies    []func() (map[string]any, int)
 	failNext   int
 	failWriter bool
+	stream     bool
 	// usage, when set, gives the input tokens the provider reports for a
 	// conversation request's body.
 	usage func(body string) int
@@ -124,6 +125,12 @@ func (m *matrix) serve(w http.ResponseWriter, r *http.Request) {
 		m.bodies = append(m.bodies, string(body))
 		m.answers++
 		message["content"] = fmt.Sprintf("answer %d", m.answers)
+	}
+	if m.stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": message, "finish_reason": finish}}})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+		return
 	}
 	answer := map[string]any{"id": "mock", "model": "gpt-test", "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}}}
 	if m.usage != nil && !strings.Contains(systemOf(string(body)), "Write a handoff") {

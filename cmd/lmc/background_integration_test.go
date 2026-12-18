@@ -111,3 +111,43 @@ func TestBackgroundNoticeDoesNotResetRounds(t *testing.T) {
 	}
 	requireContains(t, stderr, "maximum tool execution rounds")
 }
+
+func TestBackgroundStructuredAnswer(t *testing.T) {
+	for _, mode := range []string{"json", "stream-schema", "invalid-final"} {
+		t.Run(mode, func(t *testing.T) {
+			m := newMatrix(t)
+			queueEarlyAnswer(t, m)
+			want := `{"complete":true}`
+			if mode == "invalid-final" {
+				want = "bad final answer"
+			}
+			m.replies = append(m.replies, func() (map[string]any, int) {
+				return map[string]any{"role": "assistant", "content": want}, http.StatusOK
+			})
+			flags := []string{"-tool", "-tool-auto-approve", "-no-session"}
+			if mode == "stream-schema" {
+				m.stream = true
+				schema := filepath.Join(t.TempDir(), "schema.json")
+				if err := os.WriteFile(schema, []byte(`{"type":"object","properties":{"complete":{"type":"boolean"}},"required":["complete"],"additionalProperties":false}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				flags = append(flags, "-no-stream=false", "-json-schema", schema)
+			} else {
+				flags = append(flags, "-json")
+			}
+			stdout, stderr, err := m.run("Run a check and return JSON", flags...)
+			if m.requests() != 3 {
+				t.Fatalf("requests=%d, err=%v, stdout=%q, stderr=%s", m.requests(), err, stdout, stderr)
+			}
+			requireContains(t, m.last(), "Automatic background completion", "response_format")
+			if mode == "invalid-final" {
+				if err == nil || stdout != "" {
+					t.Fatalf("err=%v, stdout=%q", err, stdout)
+				}
+				requireContains(t, stderr, "requested JSON")
+			} else if err != nil || strings.TrimSpace(stdout) != want {
+				t.Fatalf("err=%v, stdout=%q, stderr=%s", err, stdout, stderr)
+			}
+		})
+	}
+}

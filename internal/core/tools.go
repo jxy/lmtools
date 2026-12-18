@@ -389,10 +389,16 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 				}
 				presentedUnsaved = false
 			}
-			if err := ValidateResponse(tc.Cfg, response); err != nil {
+			notify := len(response.ToolCalls) == 0 && executor.background.pending()
+			validation := tc.Cfg
+			if notify {
+				// An interim answer is still subject to completion checks.
+				validation.JSONMode, validation.JSONSchema = false, nil
+			}
+			if err := ValidateResponse(validation, response); err != nil {
 				return finish(err)
 			}
-			if len(response.ToolCalls) > 0 || !executor.background.pending() {
+			if !notify {
 				break
 			}
 			if err := executor.background.notify(tc); err != nil {
