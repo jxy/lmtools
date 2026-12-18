@@ -799,6 +799,7 @@ func (s *Server) simulateLegacyArgoResponsesStream(ctx context.Context, anthReq 
 
 func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.Reader, writer *responsesStreamWriter) (string, error) {
 	finishReason := "stop"
+	stopped := false
 	type pendingCustomToolBlock struct {
 		callID string
 		name   string
@@ -879,6 +880,8 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 			}
 			usage = evt.Usage
 			writer.SetUsage(AnthropicUsageToOpenAI(usage))
+		case EventMessageStop:
+			stopped = true
 		case EventError:
 			var evt ErrorEvent
 			if err := json.Unmarshal(data, &evt); err != nil {
@@ -889,6 +892,9 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 		return nil
 	}); err != nil {
 		return "", err
+	}
+	if !stopped {
+		return "", fmt.Errorf("upstream Messages stream ended before message_stop")
 	}
 	return finishReason, nil
 }
@@ -1089,7 +1095,7 @@ func (b *openAIChatToolDeltaBuffer) state(key openAIStreamToolKey) *openAIChatTo
 }
 
 func (s *Server) convertGoogleStreamToResponses(ctx context.Context, body io.Reader, writer *responsesStreamWriter) (string, error) {
-	finishReason := "stop"
+	var finishReason string
 	toolIndex := 0
 	if err := consumeSSEStream(body, func(_ string, raw json.RawMessage) error {
 		warnUnknownFields(ctx, raw, GoogleResponse{}, "Google stream chunk")
@@ -1130,6 +1136,9 @@ func (s *Server) convertGoogleStreamToResponses(ctx context.Context, body io.Rea
 		return nil
 	}); err != nil {
 		return "", err
+	}
+	if finishReason == "" {
+		return "", fmt.Errorf("upstream Google stream ended before finishReason")
 	}
 	return finishReason, nil
 }

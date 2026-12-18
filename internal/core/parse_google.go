@@ -57,10 +57,14 @@ func (f googleFeedback) blockCategory() string {
 	return reason
 }
 
-func (r Response) withGoogleBlock(category string) Response {
-	if category != "" {
-		r.IncompleteReason = "refusal"
-		r.RefusalCategory = category
+func (r Response) withGoogleFinish(reason, category string) Response {
+	switch {
+	case category != "":
+		r.IncompleteReason, r.RefusalCategory = "refusal", category
+	case reason == "MAX_TOKENS":
+		r.IncompleteReason = "max_output_tokens"
+	case reason != "" && reason != "STOP" && len(r.ToolCalls) > 0:
+		r.IncompleteReason = reason
 	}
 	return r
 }
@@ -104,7 +108,7 @@ func parseGoogleResponseDetailed(data []byte, isEmbed bool) (Response, error) {
 	}
 
 	if category := resp.PromptFeedback.blockCategory(); category != "" {
-		return Response{}.withGoogleBlock(category), nil
+		return Response{}.withGoogleFinish("", category), nil
 	}
 	if len(resp.Candidates) == 0 {
 		return Response{}, fmt.Errorf("no candidates in response")
@@ -149,5 +153,5 @@ func parseGoogleResponseDetailed(data []byte, isEmbed bool) (Response, error) {
 
 	return Response{
 		Text: text, ToolCalls: toolCalls, ThoughtSignature: thoughtSignature, Blocks: blocks,
-	}.withGoogleBlock(resp.Candidates[0].blockCategory()), nil
+	}.withGoogleFinish(resp.Candidates[0].FinishReason, resp.Candidates[0].blockCategory()), nil
 }

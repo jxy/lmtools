@@ -358,6 +358,13 @@ passes `top_k` separately to the Google renderer, and Responses handles
   reusing its message numbers after a restore makes a continuation fail.
   Older records without these fields still resolve by number and ID.
   Each new continuation records the identity it read.
+- Converted Responses report an explicit provider block as `incomplete`
+  with reason `content_filter`. This applies to Chat filters, Messages
+  refusals and Google prompt or candidate blocks. A completed answer
+  containing refusal text remains an answer.
+- A converted Messages stream requires `message_stop`. A Google stream
+  requires a finish reason or a prompt block. Ending earlier fails the
+  response, even if a tool call arrived before the disconnect.
 - `previous_response_id` reloads a completed response's history, preserving
   `reasoning`, `function_call`, and `function_call_output` items in order for
   tool-call follow-ups. Stored Chat reasoning goes back to a Chat backend

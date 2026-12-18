@@ -17,13 +17,20 @@ func handleGoogleStreamWithTools(ctx context.Context, body io.ReadCloser, logFil
 	state := &GoogleStreamState{}
 	text, toolCalls, err := RunStream(ctx, body, logFile, output, notifier, state, constants.ProviderGoogle)
 	blocks := responseBlocksFromParts(text, toolCalls, state.lastTextThoughtSignature)
-	return Response{
+	response := Response{
 		Text:             text,
 		ToolCalls:        toolCalls,
 		Blocks:           blocks,
 		ThoughtSignature: state.lastTextThoughtSignature,
 		Usage:            state.Usage(),
-	}.withGoogleBlock(state.refusalCategory), err
+	}.withGoogleFinish(state.finishReason, state.refusalCategory)
+	// A clean EOF can still truncate the stream after a function call.
+	if state.failed {
+		response.IncompleteReason = "invalid_stream"
+	} else if state.finishReason == "" && state.refusalCategory == "" {
+		response.IncompleteReason = "stream_interrupted"
+	}
+	return response, err
 }
 
 func responseBlocksFromParts(text string, toolCalls []ToolCall, thoughtSignature string) []Block {

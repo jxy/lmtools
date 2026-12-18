@@ -136,3 +136,21 @@ func TestProviderBlockDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestGoogleIncompleteTools(t *testing.T) {
+	const call = `data: {"candidates":[{"content":{"parts":[{"text":"partial"},{"functionCall":{"name":"ping","args":{}}}]}}]}` + "\n\n"
+	const stop = `data: {"candidates":[{"finishReason":"STOP"}]}` + "\n\n"
+	for _, tc := range []struct{ end, want string }{
+		{"", "stream_interrupted"},
+		{"data: {broken\n\n" + stop, "invalid_stream"},
+		{`data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}` + "\n\n", "max_output_tokens"},
+		{stop, ""},
+	} {
+		cfg := RequestOptions{Provider: "google", Model: "test", StreamChat: true}
+		raw := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(call + tc.end))}
+		resp, err := HandleResponseWithOptions(t.Context(), cfg, raw, &MockLogger{}, nil, ResponseParseOptions{Output: &recordingResponseOutput{}})
+		if err != nil || resp.IncompleteReason != tc.want || resp.Text != "partial" || (len(resp.ToolCalls) == 1) != (tc.want == "") || (ValidateResponse(cfg, resp) == nil) != (tc.want == "") {
+			t.Errorf("expected reason %q, got %+v, err %v", tc.want, resp, err)
+		}
+	}
+}

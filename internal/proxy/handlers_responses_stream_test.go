@@ -1547,3 +1547,20 @@ func responseCompletedEvent(t *testing.T, body string) OpenAIResponsesResponse {
 	t.Fatalf("response.completed event not found in stream: %s", body)
 	return OpenAIResponsesResponse{}
 }
+
+func TestConvertedStreamCannotCompleteEarly(t *testing.T) {
+	s := &Server{}
+	for name, input := range map[string]string{
+		"google":    `data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"ping","args":{}}}]}}]}`,
+		"anthropic": `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}`,
+	} {
+		writer, _ := newTestResponsesStreamWriter(t)
+		convert := s.convertGoogleStreamToResponses
+		if name == "anthropic" {
+			convert = s.convertAnthropicStreamToResponses
+		}
+		if reason, err := convert(t.Context(), strings.NewReader(input+"\n\n"), writer); err == nil {
+			t.Errorf("truncated %s stream accepted with finish reason %q", name, reason)
+		}
+	}
+}

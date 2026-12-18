@@ -401,6 +401,8 @@ func (s *AnthropicStreamState) Usage() *Usage {
 
 // GoogleStreamState tracks current part and tool calls for Google streaming
 type GoogleStreamState struct {
+	finishReason             string
+	failed                   bool
 	refusalCategory          string
 	nextID                   uint64
 	lastTextThoughtSignature string
@@ -415,8 +417,11 @@ func (s *GoogleStreamState) ParseLine(line string) (string, []ToolCall, bool, er
 
 		parsed, err := ParseGoogleStreamChunk([]byte(data))
 		if err != nil {
-			// Return error to be logged
+			s.failed = true
 			return "", nil, false, err
+		}
+		if parsed.FinishReason != "" && (s.finishReason == "" || s.finishReason == "STOP") {
+			s.finishReason = parsed.FinishReason
 		}
 
 		if parsed.RefusalCategory != "" {
