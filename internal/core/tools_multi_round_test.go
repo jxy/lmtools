@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mockSessionStore tracks all saved messages to detect duplicates
@@ -701,4 +702,46 @@ func truncate(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen] + "..."
+}
+
+func TestFollowupCancellation(t *testing.T) {
+	store := NewMemorySessionStore("", "start")
+	if err := store.SaveHostMessage(t.Context(), TextBlock{Host: "jobs", Text: "[lmc] job 1 finished"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		cancel()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+			t.Error("request outlived the cancelled turn")
+		}
+	}))
+	defer server.Close()
+	cfg := RequestOptions{Provider: "anthropic", ProviderURL: server.URL, Model: "claude-test", ToolEnabled: true}
+	exec := ToolExecutionConfig{Store: store}
+	resp, err := BuildAndSendFollowupRequest(ctx, cfg, exec, cfg.Model, nil, store.Messages, NewTestLogger(false))
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("follow-up returned %v", err)
+	}
+
+	next, stop := context.WithCancel(t.Context())
+	defer stop()
+	exec.Send = func(context.Context, *http.Request, []byte) (*http.Response, error) {
+		t.Fatal("called sender after cancellation")
+		return nil, nil
+	}
+	_, err = BuildAndSendFollowupRequest(next, cfg, exec, cfg.Model, nil, func(path string) ([]TypedMessage, error) {
+		stop()
+		return store.Messages(path)
+	}, NewTestLogger(false))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
 }

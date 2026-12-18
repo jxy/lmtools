@@ -351,9 +351,6 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		if err := stdErrors.Join(saveErr, recordErr); err != nil {
 			return finish(err)
 		}
-		if err := tc.Ctx.Err(); err != nil {
-			return finish(err)
-		}
 
 		// An automatic notice continues the same turn. Only batches of
 		// tool calls advance the round counter.
@@ -578,7 +575,9 @@ func BuildAndSendFollowupRequest(ctx context.Context, cfg RequestOptions, execCf
 	getMessagesWithTools func(string) ([]TypedMessage, error),
 	logger Logger,
 ) (*http.Response, error) {
-	// Get current session path from store and rebuild messages
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sessionPath := execCfg.Store.GetPath()
 	typedMessages, err := getMessagesWithTools(sessionPath)
 	if err != nil {
@@ -607,6 +606,11 @@ func BuildAndSendFollowupRequest(ctx context.Context, cfg RequestOptions, execCf
 		return nil, fmt.Errorf("failed to build tool result request: %w", err)
 	}
 
+	// Projection may have waited for a checkpoint or a sizing request.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
 	if execCfg.Send != nil {
 		return execCfg.Send(ctx, req, body)
 	}
