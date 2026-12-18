@@ -202,15 +202,17 @@ func configureContext(c *Config, fs *flag.FlagSet) error {
 	if !c.Context.Enabled() {
 		return nil
 	}
-	// A text-only compactor works on providers without tools. Notebook users
-	// get scoped memory tools without implicitly enabling process execution.
-	if c.Context.Notebook == "" && !c.EnableTool && len(c.ToolInclude) == 0 {
-		return nil
-	}
+	// The context engine handles history names even when this run
+	// exposes only external servers.
 	for _, server := range c.MCPServers {
 		if strings.HasPrefix(mcp.QualifiedName(server.Name, ""), mcp.QualifiedName("history", "")) || (server.Name == "notebook" && c.Context.Notebook != "") {
 			return fmt.Errorf("MCP name %q is already in use by session context tools", server.Name)
 		}
+	}
+	// A text-only compactor works on providers without tools. Notebook users
+	// get scoped memory tools without implicitly enabling process execution.
+	if c.Context.Notebook == "" && !c.EnableTool && len(c.ToolInclude) == 0 {
+		return nil
 	}
 	c.MCPServers = append(c.MCPServers, mcp.ServerConfig{Name: "history", Type: "local"})
 	if c.Context.Notebook != "" {

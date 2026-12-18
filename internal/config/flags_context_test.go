@@ -190,6 +190,22 @@ func TestNotebookToolNamesAreReserved(t *testing.T) {
 	}
 }
 
+// A context inherited without a notebook still owns history tool names.
+// An external server named history would advertise a read the local
+// context engine intercepts, even when -tool was omitted.
+func TestResumeReservesHistoryWithoutLocalTools(t *testing.T) {
+	dir := t.TempDir()
+	number, _ := conversationWith(t, dir, session.Settings{Policy: "full"})
+	file := writeMCPConfig(t, "servers.json", `{"mcpServers":{"history":{"command":"test-server"}}}`)
+	args := []string{"-argo-user", "test", "-sessions-dir", dir, "-mcp-config", file}
+	if _, err := ParseFlags(args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseFlags(append(args, "-resume", number)); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("reserved server accepted on resume: %v", err)
+	}
+}
+
 func TestContextChoicesAndSavedExperiments(t *testing.T) {
 	dir, book := t.TempDir(), t.TempDir()
 	base := []string{"-argo-user", "test", "-sessions-dir", dir, "-context-window", "8192"}

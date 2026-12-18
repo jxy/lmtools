@@ -135,9 +135,12 @@ arguments of the operation. The model sees a name such as
 ## MCP configuration
 
 `-mcp-config FILE` loads the `mcpServers` member of a JSON object. Repeat
-the flag to combine files with distinct server names. Only `-tool` enables
-the built-in `universal_command` and `view_image` tools. A whitelist or
-`-tool-auto-approve` controls which available calls can run without asking.
+the flag to combine files with distinct server names. Context settings
+reserve `history`, and an attached notebook reserves `notebook`. This also
+applies when you inherit those settings on resume.
+
+Only `-tool` enables the built-in `universal_command` and `view_image` tools.
+A whitelist or `-tool-auto-approve` controls which calls can run without asking.
 Servers can still access resources allowed by their own configuration.
 
 This example starts a local notebook and describes a remote server.
