@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	stdErrors "errors"
 	"fmt"
 	"lmtools/internal/core"
@@ -95,6 +96,14 @@ func checkPendingTool(call core.ToolCall, tools []core.ToolDefinition, madeFor, 
 	if slices.ContainsFunc(tools, func(t core.ToolDefinition) bool {
 		return t.Name == call.Name && t.MCPServer == call.MCPServer && t.MCPTool == call.MCPTool
 	}) {
+		// A command-only selection omits the background option. Leave
+		// this batch pending until the caller restores that capability.
+		if call.Name == core.UniversalCommandToolName && !core.HasJobControl(tools) {
+			var args core.UniversalCommandArgs
+			if json.Unmarshal(call.Args, &args) == nil && args.Background {
+				return fmt.Errorf("pending background command requires %s in the tool selection", core.JobControlToolName)
+			}
+		}
 		return nil
 	}
 	if slices.Contains(core.BuiltinToolNames, call.Name) {

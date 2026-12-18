@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"lmtools/internal/core"
+	"lmtools/internal/session"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -149,5 +150,29 @@ func TestBackgroundStructuredAnswer(t *testing.T) {
 				t.Fatalf("err=%v, stdout=%q, stderr=%s", err, stdout, stderr)
 			}
 		})
+	}
+}
+
+func TestBackgroundResumeSelection(t *testing.T) {
+	m := newMatrix(t)
+	marker := filepath.Join(t.TempDir(), "runs")
+	args, _ := json.Marshal(core.UniversalCommandArgs{Background: true, Command: []string{"sh", "-c", `echo run >> "$1"; echo recovered`, "sh", marker}})
+	sess := newTestSession(t, m.store, session.Entry{Role: core.RoleSystem, Settings: &session.Settings{Policy: "full"}}, textEntry(core.RoleUser, "run it"))
+	saveToolCalls(t, sess, "", claimedCalls(t, m.store, []core.ToolCall{{ID: "start", Name: core.UniversalCommandToolName, Args: args}}))
+	at := sess.Ref()
+	flags := []string{"-resume", at.String(), "-tool", "-tool-auto-approve"}
+	for _, extra := range [][]string{{"-print-curl", "-tool-exclude", core.JobControlToolName}, {"-tool-include", core.UniversalCommandToolName}} {
+		_, stderr, err := m.run("", append(flags, extra...)...)
+		if err == nil || m.requests() != 0 || len(m.children(at, at.Message)) != 0 {
+			t.Fatalf("missing control consumed pending launch: %v %s", err, stderr)
+		}
+		requireContains(t, stderr, core.JobControlToolName)
+	}
+	m.ok("", flags...)
+	requireContains(t, m.last(), "recovered", "exit 0")
+	requireLacks(t, m.last(), "background job 1 started")
+	m.ok("", "-resume", at.String())
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "run\n" {
+		t.Fatalf("command executions=%q err=%v", data, err)
 	}
 }

@@ -220,8 +220,10 @@ in the selection. [Interactive MCP example](../README.md#mcp-servers)
 When a process stops with calls pending, repeat `-tool` for local calls
 and `-mcp-config FILE` for external servers. Repeat your tool filters and
 approval rules. If any unfinished call lacks its tool, `lmc` leaves the
-whole batch pending. Restore the missing option and resume at the same
-message. A recorded result can be reused without enabling the tool again.
+whole batch pending. A pending background launch needs both
+`universal_command` and `universal_command_background_job_control`.
+Restore the missing option and resume at the same message. A recorded
+result can be reused without enabling the tool again.
 
 At the round limit, the error gives the exact `-resume` position of the
 pending calls. Supply empty input and the same tools. The next run starts

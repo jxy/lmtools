@@ -28,7 +28,6 @@ import (
 	"net/http/httputil"
 	"os"
 	"os/signal"
-	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -68,9 +67,7 @@ func executeRequest(ctx context.Context, env *turnEnv, opts core.RequestOptions,
 	presenter := newResponsePresenter(env.stdout, env.stderr, env.cfg.ShowThinking)
 	// A streamed answer can precede a launch or a completion notice.
 	// Keep structured stdout to one validated answer for the whole turn.
-	presenter.holdAnswer = (opts.JSONMode || len(opts.JSONSchema) > 0) && slices.ContainsFunc(rb.ToolDefs, func(t core.ToolDefinition) bool {
-		return t.Name == core.JobControlToolName
-	})
+	presenter.holdAnswer = (opts.JSONMode || len(opts.JSONSchema) > 0) && core.HasJobControl(rb.ToolDefs)
 	presenter.separate = env.answersOnScreen
 	presenter.answerLabel = env.answerLabel
 	if env.quoteThinking {

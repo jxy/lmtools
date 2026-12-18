@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+// HasJobControl reports whether the selected tools allow background commands.
+func HasJobControl(tools []ToolDefinition) bool {
+	return slices.ContainsFunc(tools, func(t ToolDefinition) bool { return t.Name == JobControlToolName })
+}
+
 // Only launches within one batch can overlap registration. A control
 // always refers to a job from an earlier batch in the same turn.
 type commandJobs struct {
