@@ -112,7 +112,9 @@ func TestBackgroundExitStopsRemainingGroup(t *testing.T) {
 func TestBackgroundCancelReportsCancellationAfterCleanup(t *testing.T) {
 	e := testJobs(t, RequestOptions{})
 	ready := filepath.Join(t.TempDir(), "ready")
-	r := jobRun(t, e, jobCommand("sh", "-c", `trap 'echo cleanup; exit 0' TERM; echo ok > "$1"; sleep 5`, "sh", ready))
+	// Wait for the fork before signalling. Otherwise the shell can start
+	// sleep after TERM and defer its trap for the lifetime of that child.
+	r := jobRun(t, e, jobCommand("sh", "-c", `trap 'echo cleanup; exit 0' TERM; sleep 5 & echo ok > "$1"; wait`, "sh", ready))
 	if r.BackgroundJob != 1 {
 		t.Fatal(r)
 	}
