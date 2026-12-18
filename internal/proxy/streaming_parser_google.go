@@ -35,14 +35,12 @@ func (p *GoogleStreamParser) Parse(reader io.Reader) error {
 		if err != nil {
 			return handleStreamError(p.handler.ctx, nil, "GoogleStreamParser", err)
 		}
-		if parsed.FinishReason != "" {
-			seenFinish = true
+		if seenFinish {
+			return nil
 		}
-
-		if err := p.processChunk(parsed); err != nil {
-			return err
-		}
-		return nil
+		reason := googleStopReason(parsed.FinishReason, parsed.RefusalCategory)
+		seenFinish = reason != ""
+		return p.processChunk(parsed, reason)
 	}); err != nil {
 		return err
 	}
@@ -56,7 +54,7 @@ func (p *GoogleStreamParser) Parse(reader io.Reader) error {
 	return errors.New("google stream ended before finishReason")
 }
 
-func (p *GoogleStreamParser) processChunk(chunk core.ParsedGoogleStreamChunk) error {
+func (p *GoogleStreamParser) processChunk(chunk core.ParsedGoogleStreamChunk, stopReason string) error {
 	p.handler.setParsedUsage(chunk.Usage)
 
 	for _, text := range chunk.TextParts {
@@ -88,11 +86,7 @@ func (p *GoogleStreamParser) processChunk(chunk core.ParsedGoogleStreamChunk) er
 		}
 	}
 
-	if chunk.FinishReason != "" {
-		stopReason := "end_turn"
-		if chunk.FinishReason == "MAX_TOKENS" {
-			stopReason = "max_tokens"
-		}
+	if stopReason != "" {
 		return p.handler.Complete(stopReason)
 	}
 

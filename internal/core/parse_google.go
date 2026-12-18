@@ -31,15 +31,23 @@ type googleFeedback struct {
 	} `json:"safetyRatings"`
 }
 
+// GoogleBlockReason identifies a blocked prompt or candidate. A prompt
+// block has no candidate and therefore no finish reason.
+func GoogleBlockReason(prompt, finish string) string {
+	if prompt != "" && prompt != "BLOCK_REASON_UNSPECIFIED" {
+		return prompt
+	}
+	switch finish {
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION":
+		return finish
+	}
+	return ""
+}
+
 func (f googleFeedback) blockCategory() string {
-	reason := f.BlockReason
-	if reason == "" || reason == "BLOCK_REASON_UNSPECIFIED" {
-		switch f.FinishReason {
-		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION":
-			reason = f.FinishReason
-		default:
-			return ""
-		}
+	reason := GoogleBlockReason(f.BlockReason, f.FinishReason)
+	if reason == "" {
+		return ""
 	}
 	for _, rating := range f.SafetyRatings {
 		if rating.Blocked && rating.Category != "" {

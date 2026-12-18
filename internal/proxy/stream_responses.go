@@ -1124,8 +1124,8 @@ func (s *Server) convertGoogleStreamToResponses(ctx context.Context, body io.Rea
 			}
 			toolIndex++
 		}
-		if parsed.FinishReason != "" {
-			finishReason = mapGoogleFinishReason(parsed.FinishReason)
+		if reason := googleStopReason(parsed.FinishReason, parsed.RefusalCategory); reason != "" {
+			finishReason = combineOpenAIFinishReason(finishReason, MapStopReasonToOpenAIFinishReason(reason))
 		}
 		return nil
 	}); err != nil {

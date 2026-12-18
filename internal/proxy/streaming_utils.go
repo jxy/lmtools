@@ -160,16 +160,16 @@ func OpenAIUsageToAnthropic(usage *OpenAIUsage) *AnthropicUsage {
 	return anthropicUsage
 }
 
-// mapGoogleFinishReason maps Google finish reasons to OpenAI format
-func mapGoogleFinishReason(finishReason string) string {
-	switch finishReason {
-	case "STOP":
-		return "stop"
-	case "MAX_TOKENS":
-		return "length"
-	case "SAFETY":
-		return "content_filter"
+// A Google prompt block is terminal even without a candidate.
+func googleStopReason(finish, category string) string {
+	switch {
+	case category != "":
+		return "refusal"
+	case finish == "MAX_TOKENS":
+		return "max_tokens"
+	case finish != "":
+		return "end_turn"
 	default:
-		return "stop"
+		return ""
 	}
 }

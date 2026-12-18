@@ -222,8 +222,8 @@ func (c *OpenAIStreamConverter) HandleGoogleChunk(chunk core.ParsedGoogleStreamC
 		c.currentToolIndex++
 	}
 
-	if chunk.FinishReason != "" {
-		mapped := mapGoogleFinishReason(chunk.FinishReason)
+	if reason := googleStopReason(chunk.FinishReason, chunk.RefusalCategory); reason != "" {
+		mapped := MapStopReasonToOpenAIFinishReason(reason)
 		if !c.hasStarted {
 			if err := c.ensureTextStart(); err != nil {
 				return err

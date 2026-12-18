@@ -51,6 +51,12 @@ func ConvertGoogleToAnthropicWithToolNameRegistry(resp *GoogleResponse, original
 	// Convert candidates to content blocks
 	content := []AnthropicContentBlock{}
 
+	if resp.PromptFeedback != nil && core.GoogleBlockReason(resp.PromptFeedback.BlockReason, "") != "" {
+		anthResp.StopReason = "refusal"
+		anthResp.Content = content
+		return anthResp
+	}
+
 	if len(resp.Candidates) > 0 {
 		candidate := resp.Candidates[0]
 
@@ -94,17 +100,8 @@ func ConvertGoogleToAnthropicWithToolNameRegistry(resp *GoogleResponse, original
 			}
 		}
 
-		// Map finish reason
-		switch candidate.FinishReason {
-		case "STOP":
-			anthResp.StopReason = "end_turn"
-		case "MAX_TOKENS":
-			anthResp.StopReason = "max_tokens"
-		case "SAFETY":
-			anthResp.StopReason = "stop_sequence"
-		default:
-			anthResp.StopReason = "end_turn"
-		}
+		finish := candidate.FinishReason
+		anthResp.StopReason = googleStopReason(finish, core.GoogleBlockReason("", finish))
 	}
 
 	anthResp.Content = content
