@@ -654,6 +654,10 @@ curl -sS http://127.0.0.1:8082/v1/chat/completions \
   -d '{"model":"gpt5","messages":[{"role":"user","content":"Hello"}],"stream":true}'
 ```
 
+When Google finishes a function call, the proxy reports `tool_use` on
+Messages and `tool_calls` on Chat. A provider block ends a converted
+Responses request as `incomplete` with reason `content_filter`.
+
 Messages streams send an SSE `ping` after 15 seconds without a downstream
 event once the upstream request has returned HTTP 200. The proxy has no
 absolute outbound provider timeout. The HTTP listener applies 15-minute

@@ -111,6 +111,9 @@ passes `top_k` separately to the Google renderer, and Responses handles
   integers in tool inputs, while restoring the client's model name.
   Missing counts stay absent and reported zeros survive, including nested
   cache and reasoning counts. Serialization can change whitespace.
+- A Google `STOP` after a function call maps to `tool_use` on Messages
+  and `tool_calls` on Chat, even when the finish arrives in a later chunk.
+  Blocks and token limits take precedence over calls.
 - A malformed tool argument delta stops the Messages relay. In `lmc`
   the entire batch waits for `message_stop` with stop reason `tool_use`.
   A completed call without argument text defaults to `{}`. A failed,

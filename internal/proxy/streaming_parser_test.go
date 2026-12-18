@@ -577,6 +577,9 @@ func TestConvertGoogleStreamToOpenAI_FunctionCallWithoutIDGetsGeneratedID(t *tes
 	}
 
 	body := recorder.Body.String()
+	if !strings.Contains(body, `"finish_reason":"tool_calls"`) {
+		t.Error("Chat stream did not finish with tool_calls")
+	}
 	if !strings.Contains(body, `"id":"call_`) {
 		t.Fatalf("expected generated call_ id, body=%s", body)
 	}

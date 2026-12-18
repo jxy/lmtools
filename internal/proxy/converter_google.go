@@ -59,6 +59,7 @@ func ConvertGoogleToAnthropicWithToolNameRegistry(resp *GoogleResponse, original
 
 	if len(resp.Candidates) > 0 {
 		candidate := resp.Candidates[0]
+		hasCalls := false
 
 		for _, part := range candidate.Content.Parts {
 			if part.Text != "" {
@@ -67,7 +68,7 @@ func ConvertGoogleToAnthropicWithToolNameRegistry(resp *GoogleResponse, original
 					Text: part.Text,
 				})
 			} else if part.FunctionCall != nil {
-				// Convert function call to tool use
+				hasCalls = true
 				toolID := part.FunctionCall.ID
 				if toolID == "" {
 					toolID = generateToolUseID()
@@ -101,7 +102,8 @@ func ConvertGoogleToAnthropicWithToolNameRegistry(resp *GoogleResponse, original
 		}
 
 		finish := candidate.FinishReason
-		anthResp.StopReason = googleStopReason(finish, core.GoogleBlockReason("", finish))
+		reason := googleStopReason(finish, core.GoogleBlockReason("", finish), hasCalls)
+		anthResp.StopReason = firstNonEmpty(reason, "end_turn")
 	}
 
 	anthResp.Content = content

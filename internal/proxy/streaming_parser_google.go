@@ -20,7 +20,7 @@ func NewGoogleStreamParser(handler *AnthropicStreamHandler) *GoogleStreamParser 
 
 // Parse parses a Google AI SSE streaming response.
 func (p *GoogleStreamParser) Parse(reader io.Reader) error {
-	seenFinish := false
+	var seenFinish, hasCalls bool
 	if err := consumeSSEStream(reader, func(_ string, raw json.RawMessage) error {
 		warnUnknownFields(p.handler.ctx, raw, GoogleResponse{}, "Google stream chunk")
 
@@ -38,7 +38,8 @@ func (p *GoogleStreamParser) Parse(reader io.Reader) error {
 		if seenFinish {
 			return nil
 		}
-		reason := googleStopReason(parsed.FinishReason, parsed.RefusalCategory)
+		hasCalls = hasCalls || len(parsed.FunctionCalls) > 0
+		reason := googleStopReason(parsed.FinishReason, parsed.RefusalCategory, hasCalls)
 		seenFinish = reason != ""
 		return p.processChunk(parsed, reason)
 	}); err != nil {

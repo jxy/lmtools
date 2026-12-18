@@ -160,13 +160,15 @@ func OpenAIUsageToAnthropic(usage *OpenAIUsage) *AnthropicUsage {
 	return anthropicUsage
 }
 
-// A Google prompt block is terminal even without a candidate.
-func googleStopReason(finish, category string) string {
+// Google uses STOP for both text and calls. A call can precede the finish chunk.
+func googleStopReason(finish, category string, hasCalls bool) string {
 	switch {
 	case category != "":
 		return "refusal"
 	case finish == "MAX_TOKENS":
 		return "max_tokens"
+	case finish == "STOP" && hasCalls:
+		return "tool_use"
 	case finish != "":
 		return "end_turn"
 	default:
