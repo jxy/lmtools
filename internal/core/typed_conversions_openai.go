@@ -329,6 +329,7 @@ func ConvertBlocksToOpenAIContentTyped(blocks []Block) (OpenAIContentUnion, []Op
 	var toolCalls []OpenAIToolCall
 	var parts []OpenAIContent
 	var textBuilder strings.Builder
+	var afterSettings bool
 	hasNonText := false
 	// A Gemini thought signature block stands in front of the call it was
 	// sent with, as responseBlocksFromParts writes it, and goes back with
@@ -340,7 +341,13 @@ func ConvertBlocksToOpenAIContentTyped(blocks []Block) (OpenAIContentUnion, []Op
 		switch v := block.(type) {
 		case TextBlock:
 			pendingSignature = ""
+			// Chat flattens adjacent text. Keep run settings apart from the
+			// question whether they precede it or follow it on a retry.
+			if textBuilder.Len() != 0 && (afterSettings || v.Host == "run") {
+				textBuilder.WriteByte('\n')
+			}
 			textBuilder.WriteString(v.Text)
+			afterSettings = v.Host == "run"
 			parts = append(parts, OpenAIContent{
 				Type: "text",
 				Text: v.Text,

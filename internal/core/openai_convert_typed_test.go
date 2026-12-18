@@ -19,6 +19,25 @@ func TestConvertBlocksToOpenAIContentTyped_TextOnly(t *testing.T) {
 	}
 }
 
+func TestChatRunSettingsStayOnTheirOwnLine(t *testing.T) {
+	for _, tc := range []struct {
+		blocks []Block
+		want   string
+	}{
+		{UserMessageBlocks("question", nil, "settings"), "settings\nquestion"},
+		{WithRunFacts([]Block{TextBlock{Text: "saved question"}}, "new settings"), "saved question\nnew settings"},
+		{[]Block{TextBlock{Text: "hel"}, TextBlock{Text: "lo"}}, "hello"},
+	} {
+		content, _ := ConvertBlocksToOpenAIContentTyped(tc.blocks)
+		if content.Text == nil {
+			t.Fatalf("missing text, want %q", tc.want)
+		}
+		if *content.Text != tc.want {
+			t.Errorf("got %q, want %q", *content.Text, tc.want)
+		}
+	}
+}
+
 func TestConvertBlocksToOpenAIContentTyped_Multimodal(t *testing.T) {
 	blocks := []Block{
 		TextBlock{Text: "See this"},
