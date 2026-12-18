@@ -28,8 +28,7 @@ func (f mcpConfigFlag) Set(value string) error {
 
 // validateMCPFlags reads every -mcp-config file at parse time, the way
 // -json-schema and -image read theirs, so a broken file fails before a
-// prompt is read. Configured servers turn tool mode on: a server nobody can
-// call is a server nobody meant to configure.
+// prompt is read. Loading servers never grants the built-in tools.
 func validateMCPFlags(cfg *Config) error {
 	if len(cfg.MCPConfigPaths) == 0 {
 		return nil
@@ -53,6 +52,5 @@ func validateMCPFlags(cfg *Config) error {
 	}
 	cfg.MCPServers = loaded.Servers
 	cfg.MCPWarnings = loaded.Warnings
-	cfg.EnableTool = true
 	return nil
 }

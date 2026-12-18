@@ -97,7 +97,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 			},
 		},
 		{
-			name: "a whole server named beside its tools keeps every tool", args: []string{"-tool-include", "gamma/one,gamma,universal_command"},
+			name: "a whole server named beside its tools keeps every tool", args: []string{"-tool", "-tool-include", "gamma/one,gamma,universal_command"},
 			wantServers: "gamma", wantExcluded: "view_image",
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; len(sel.Include) != 0 {
@@ -107,7 +107,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 		},
 		{
 			name: "exclude a server and a tool of another", args: []string{"-tool-exclude", "alpha", "-tool-exclude", "beta/y"},
-			wantServers: "beta,gamma", wantExcluded: "",
+			wantServers: "beta,gamma", wantExcluded: "universal_command,view_image",
 			check: func(t *testing.T, cfg Config) {
 				if sel := cfg.MCPServers[0].Selection; strings.Join(sel.Exclude, ",") != "y" || len(sel.Include) != 0 {
 					t.Fatalf("beta selection = %+v, want y excluded", sel)
@@ -127,7 +127,11 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 			},
 		},
 		{
-			name: "excluding every server leaves the built-in tools", args: []string{"-tool-exclude", "alpha,beta,gamma"},
+			name: "including a local tool alone omits every server", args: []string{"-tool", "-tool-include", "universal_command"},
+			wantServers: "", wantExcluded: "view_image",
+		},
+		{
+			name: "excluding every server leaves the built-in tools", args: []string{"-tool", "-tool-exclude", "alpha,beta,gamma"},
 			wantServers: "", wantExcluded: "",
 		},
 	} {
@@ -142,7 +146,7 @@ func TestToolSelectionSettlesServersBeforeTheyStart(t *testing.T) {
 			if got := strings.Join(cfg.ExcludedTools, ","); got != tt.wantExcluded {
 				t.Fatalf("ExcludedTools = %q, want %q", got, tt.wantExcluded)
 			}
-			if !cfg.EnableTool {
+			if !cfg.RequestOptions().ToolEnabled {
 				t.Fatal("tool mode is off")
 			}
 			if tt.check != nil {
@@ -160,7 +164,7 @@ func TestToolSelectionRejections(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "without tool mode", args: []string{"-tool-exclude", "view_image"}, want: "need -tool or -mcp-config"},
+		{name: "without tool mode", args: []string{"-tool-exclude", "view_image"}, want: "need -tool, -mcp-config or a notebook"},
 		{name: "empty selector", args: []string{"-tool", "-tool-include", "view_image,"}, want: "empty selector"},
 		{name: "unknown name", args: []string{"-tool", "-tool-include", "github"}, want: `"github" is neither a built-in tool nor a configured MCP server`},
 		{name: "unknown server with a tool", args: []string{"-mcp-config", path, "-tool-exclude", "delta/x"}, want: `names MCP server "delta", which no -mcp-config configures`},
@@ -169,6 +173,11 @@ func TestToolSelectionRejections(t *testing.T) {
 		{name: "nothing before the slash", args: []string{"-mcp-config", path, "-tool-exclude", "/x"}, want: "names no tool or server"},
 		{name: "nothing left", args: []string{"-tool", "-tool-exclude", "universal_command,view_image"}, want: "leave the run without a tool"},
 		{name: "nothing left with servers", args: []string{"-mcp-config", path, "-tool-include", "alpha", "-tool-exclude", "alpha"}, want: "leave the run without a tool"},
+		{name: "local tools off by default", args: []string{"-tool-include", "universal_command"}, want: "universal_command requires -tool"},
+		{name: "command needs opt-in", args: []string{"-mcp-config", path, "-tool-include", "beta,universal_command"}, want: "universal_command requires -tool"},
+		{name: "image needs opt-in", args: []string{"-notebook", t.TempDir(), "-tool-include", "view_image"}, want: "view_image requires -tool"},
+		{name: "no command via a context selector", args: []string{"-context-policy", "full", "-tool-include", "universal_command"}, want: "universal_command requires -tool"},
+		{name: "all servers excluded", args: []string{"-mcp-config", path, "-tool-exclude", "alpha,beta,gamma"}, want: "leave the run without a tool"},
 		{name: "reserved server name", args: []string{"-mcp-config", reserved}, want: `server "view_image" has the name of a built-in tool`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

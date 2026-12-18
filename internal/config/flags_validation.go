@@ -191,7 +191,7 @@ func validateProviderCredentials(cfg Config) error {
 }
 
 func validateToolFlags(cfg Config) error {
-	if cfg.EnableTool && cfg.ToolNonInteractive && !cfg.ToolAutoApprove && cfg.ToolWhitelist == "" {
+	if cfg.toolsEnabled() && cfg.ToolNonInteractive && !cfg.ToolAutoApprove && cfg.ToolWhitelist == "" {
 		return fmt.Errorf("tool-non-interactive requires either -tool-auto-approve or a -tool-whitelist file")
 	}
 

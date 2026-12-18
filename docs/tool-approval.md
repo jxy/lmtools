@@ -135,8 +135,12 @@ arguments of the operation. The model sees a name such as
 ## MCP configuration
 
 `-mcp-config FILE` loads the `mcpServers` member of a JSON object. Repeat
-the flag to combine files with distinct server names. For example, this
-configuration starts a local notebook and describes a remote server.
+the flag to combine files with distinct server names. Only `-tool` enables
+the built-in `universal_command` and `view_image` tools. A whitelist or
+`-tool-auto-approve` controls which available calls can run without asking.
+Servers can still access resources allowed by their own configuration.
+
+This example starts a local notebook and describes a remote server.
 Substitute the remote endpoint and set `DOCS_TOKEN` before use.
 
 ```json
@@ -178,7 +182,10 @@ headers for authentication. Tool results deliver text and supported images
 to the model. Timeouts, server errors, and unsupported requests for user
 input produce an error result the model can read.
 
-Apply `-tool-include` and `-tool-exclude` after choosing the configuration.
+Use `-tool-include` and `-tool-exclude` to narrow the available tools.
+For example, `-mcp-config servers.json -tool -tool-include docs,view_image`
+keeps the `docs` server and the local image reader. Omitting `-tool` here
+is an error because the filter cannot enable `view_image`.
 Both accept comma separated lists and repeated flags. Use a built-in tool
 name, a server name for all its tools, or `server/tool` for one tool. A
 whole server left out of the selection never starts. Per-tool selectors
@@ -188,9 +195,9 @@ in the selection. [Interactive MCP example](../README.md#mcp-servers)
 
 ## Recovering a tool round
 
-When a process stops with calls pending, resume with the same tools,
-including the configuration for any MCP server it needs. `lmc` resolves
-each pending call before it sends a follow-up to the provider.
+When a process stops with calls pending, repeat `-tool` for local calls
+and `-mcp-config FILE` for external servers. Repeat your tool filters and
+approval rules. `lmc` resolves each pending call before sending a follow-up.
 
 At the round limit, the error gives the exact `-resume` position of the
 pending calls. Supply empty input and the same tools. The next run starts

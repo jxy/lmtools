@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -200,12 +201,10 @@ type Executor struct {
 	// imageUnavailable, when set, is why every view_image call is refused
 	// before its file is opened: the wire cannot carry the result.
 	imageUnavailable string
-	// excluded is why a call to a withheld built-in tool is refused, by
-	// tool name: the run's -tool-include or -tool-exclude left it out.
-	excluded map[string]string
-	policy   approvalPolicy
-	log      ExecLogger
-	approver Approver
+	excluded         []string // Built-ins withheld by this run.
+	policy           approvalPolicy
+	log              ExecLogger
+	approver         Approver
 	// mcp is the connected servers and mcpTools the advertised tools by
 	// qualified name; both are nil when no server is configured.
 	mcp      MCPTools
@@ -305,6 +304,7 @@ func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Execut
 		defaultTimeout: cfg.GetToolTimeout(),
 		maxOutputSize:  int64(cfg.GetToolMaxOutputBytes()),
 		maxParallel:    cfg.GetMaxToolParallel(),
+		excluded:       slices.Clone(cfg.ExcludedTools),
 		maxImageBytes:  ToolImageByteLimit(cfg),
 		log:            log,
 		approver:       approver,
@@ -314,12 +314,6 @@ func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Execut
 		// anyway is refused here rather than loaded into a request the wire
 		// has not been shown to accept.
 		e.imageUnavailable = ViewImageToolName + " is not available with -argo-legacy"
-	}
-	if len(cfg.ExcludedTools) > 0 {
-		e.excluded = make(map[string]string, len(cfg.ExcludedTools))
-		for _, name := range cfg.ExcludedTools {
-			e.excluded[name] = name + " is not available in this run; -tool-include or -tool-exclude leaves it out"
-		}
 	}
 	if cfg.MCP != nil {
 		e.mcp = cfg.MCP
@@ -887,8 +881,8 @@ func (e *Executor) prepareSingle(ctx context.Context, call ToolCall) (preparedEx
 		return preparedExecution{}, result, false
 	}
 
-	if reason, ok := e.excluded[call.Name]; ok {
-		result.Error = reason
+	if slices.Contains(e.excluded, call.Name) {
+		result.Error = call.Name + " is not available in this run. Check -tool, -tool-include and -tool-exclude."
 		result.Code = errors.ErrCodeInvalidInput
 		return preparedExecution{}, result, false
 	}

@@ -72,7 +72,7 @@ type Config struct {
 	Version    bool // print version information and exit
 
 	// Tool support
-	EnableTool            bool // enable the built-in universal_command and view_image tools
+	EnableTool            bool // -tool grants the built-in tools for this run
 	implicitNotebookTools bool
 	ToolTimeout           time.Duration // timeout for tool execution
 	ToolWhitelist         string        // JSON command rules that run without prompting
@@ -210,7 +210,7 @@ func registerFlags(fs *flag.FlagSet, cfg *Config) {
 	fs.IntVar(&cfg.MaxToolRounds, "max-tool-rounds", core.DefaultMaxToolRounds, "tool execution rounds per block before interactive confirmation")
 	fs.IntVar(&cfg.MaxToolParallel, "max-tool-parallel", core.DefaultMaxToolParallel, "maximum concurrent command executions")
 	fs.IntVar(&cfg.ToolMaxOutputBytes, "tool-max-output-bytes", int(core.DefaultMaxOutputSize), "maximum captured output bytes per command")
-	fs.Var(mcpConfigFlag{paths: &cfg.MCPConfigPaths}, "mcp-config", "path to an mcpServers JSON file whose servers' tools are advertised beside the built-in ones; implies -tool; repeatable")
+	fs.Var(mcpConfigFlag{paths: &cfg.MCPConfigPaths}, "mcp-config", "load servers from an mcpServers JSON file (repeatable). Add -tool for local commands and image reads")
 	fs.Var(selectorFlag{flag: "-tool-include", names: &cfg.ToolInclude}, "tool-include", "advertise only these tools: universal_command, view_image, an MCP server, or server/tool; comma separated, repeatable")
 	fs.Var(selectorFlag{flag: "-tool-exclude", names: &cfg.ToolExclude}, "tool-exclude", "withhold these tools, in the same form as -tool-include; an excluded server is never started")
 
@@ -292,6 +292,11 @@ func (c Config) Store() *session.Store {
 	return session.Open(session.DefaultDir())
 }
 
+// Server calls use the same tool loop as local calls.
+func (c *Config) toolsEnabled() bool {
+	return c.EnableTool || len(c.MCPServers) != 0
+}
+
 // RequestOptions converts parsed CLI flags into the concrete value consumed by
 // core/session code. The system prompt is the one the run's settings call
 // for, empty included: the custom prompt, or the built-in prompt for the
@@ -322,7 +327,7 @@ func (c Config) RequestOptions() core.RequestOptions {
 		JSONSchema:       append(json.RawMessage(nil), c.JSONSchema...),
 		OpenAIResponses:  c.OpenAIResponses,
 		AnthropicBearer:  c.AnthropicBearer,
-		ToolEnabled:      c.EnableTool, PromptCache: c.PromptCache, Continuing: c.REPL || c.Start.Session != "",
+		ToolEnabled:      c.toolsEnabled(), PromptCache: c.PromptCache, Continuing: c.REPL || c.Start.Session != "",
 		ImplicitNotebookTools: c.implicitNotebookTools,
 		ToolTimeout:           c.ToolTimeout,
 		ToolWhitelist:         c.ToolWhitelist,

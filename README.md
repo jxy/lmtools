@@ -109,9 +109,10 @@ lmc -argo-user "$USER" -repl -system "Use SI units." -notebook ./notes -tool
 lmc -argo-user "$USER" -repl -resume 0001 -tool
 ```
 
-The second run inherits the prompt and notebook. **Sessions do not save
-`-tool` or `-mcp-config`.** If you omit `-tool` from the second command,
-only notebook and history tools remain available.
+The second run inherits the prompt and notebook. **Repeat `-tool` on each
+run that needs local commands or image reads.** Repeat `-mcp-config FILE`
+to reconnect external servers. Omit both here to keep just the notebook
+and history tools.
 
 | Saved on the branch | How to change it |
 | --- | --- |
@@ -128,17 +129,21 @@ history on OpenAI and native Argo `gpt*` Responses.
 
 ### Tool use
 
-A new chat starts with tools off. The options below enable tools for the
-whole run, including every turn in a REPL. An inherited notebook counts
-as `-notebook DIR`. Use `/info` to check which tools the model can call.
+A new chat starts with tools off. Combine these options for the tools
+you need. They apply to every turn in the REPL. An inherited notebook
+counts as `-notebook DIR`. Use `/info` to see the active tools.
 
 | Options | Tools available before filtering |
 | --- | --- |
 | `-tool` | Local commands (`universal_command`) and image reads (`view_image`). |
 | `-notebook DIR` | Notebook and branch history tools only. |
 | `-notebook DIR -tool` | Notebook, history and both local tools. |
-| `-mcp-config FILE` | Configured servers and both local tools. This flag implies `-tool`. |
-| `-notebook DIR -mcp-config FILE` | Notebook, history, configured servers and both local tools. |
+| `-mcp-config FILE` | Only the configured MCP servers. |
+| `-notebook DIR -mcp-config FILE` | Notebook, history and the configured servers. |
+| `-tool -mcp-config FILE` | Both local tools and the configured servers. |
+
+If your script relied on `-mcp-config` to enable `universal_command`
+or `view_image`, **add `-tool` when upgrading**.
 
 #### Approval rules
 
@@ -168,19 +173,18 @@ the same tools and empty input. [Rules and recovery](docs/tool-approval.md)
 
 #### MCP servers
 
-To offer only the tools of one Model Context Protocol (MCP) server, use
-`-tool-include`. The [sample](examples/lmc/mcp-config.json) runs a filesystem
-server via `npx` with access to your home directory. Review its root first.
+Use `-mcp-config` to connect Model Context Protocol (MCP) servers. Review
+the configuration first. A server can have its own file or command access.
+The [sample](examples/lmc/mcp-config.json) runs a filesystem server via
+`npx` with access to your home directory.
 
 ```sh
-lmc -argo-user "$USER" -repl -mcp-config examples/lmc/mcp-config.json \
-  -tool-include filesystem
+lmc -argo-user "$USER" -repl -mcp-config examples/lmc/mcp-config.json
 ```
 
-To include an attached notebook and branch history too, use
-`-tool-include filesystem,notebook,history`. To keep all servers and
-disable both local tools, use `-tool-exclude universal_command,view_image`.
-`-tool=false` alone has no effect with `-mcp-config`.
+`-tool-include` and `-tool-exclude` narrow the enabled set. For example,
+add `-tool -tool-exclude view_image` to allow local commands alongside the
+server. Naming either local tool in `-tool-include` requires `-tool`.
 [MCP configuration and filters](docs/tool-approval.md#mcp-configuration)
 
 ## notebook

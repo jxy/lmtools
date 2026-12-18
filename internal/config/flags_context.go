@@ -207,14 +207,7 @@ func configureContext(c *Config, fs *flag.FlagSet) error {
 	if c.Context.Notebook == "" && !c.EnableTool && len(c.ToolInclude) == 0 {
 		return nil
 	}
-	if !c.EnableTool && len(c.ToolInclude) == 0 {
-		c.implicitNotebookTools = true
-		c.ToolInclude = []string{"history"}
-		if c.Context.Notebook != "" {
-			c.ToolInclude = append(c.ToolInclude, "notebook")
-		}
-	}
-	c.EnableTool = true
+	c.implicitNotebookTools = !c.toolsEnabled() && len(c.ToolInclude) == 0
 	for _, server := range c.MCPServers {
 		if strings.HasPrefix(mcp.QualifiedName(server.Name, ""), mcp.QualifiedName("history", "")) || (server.Name == "notebook" && c.Context.Notebook != "") {
 			return fmt.Errorf("MCP name %q is already in use by session context tools", server.Name)

@@ -34,9 +34,7 @@ const ToolPromptRules = `Rules for universal_command:
 const ToolSystemPrompt = ToolPromptOpening + "\n\n" + ToolPromptRules
 
 // ToolPromptOpeningWithoutCommand and ToolPromptGuidance replace the
-// opening and the rules in a run that withholds universal_command through
-// -tool-include or -tool-exclude: rules for a tool the model cannot call
-// would only invite the call.
+// opening and the rules in a run that withholds universal_command.
 const (
 	ToolPromptOpeningWithoutCommand = "You are a helpful assistant with access to tools."
 	ToolPromptGuidance              = "Make only safe, relevant tool calls and use their results to complete the request."

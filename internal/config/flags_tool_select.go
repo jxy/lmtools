@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"lmtools/internal/core"
 	"lmtools/internal/mcp"
+	"slices"
 	"strings"
 )
 
@@ -38,12 +39,10 @@ func (f selectorFlag) Set(value string) error {
 	return nil
 }
 
-// toolSelector is one parsed selector: a built-in tool, a whole server, or
-// one tool of a server.
+// toolSelector names an entire server or one of its tools.
 type toolSelector struct {
-	name    string
-	tool    string
-	builtin bool
+	name string
+	tool string
 }
 
 // validateToolSelection resolves the selectors against the run's tools and
@@ -52,46 +51,33 @@ type toolSelector struct {
 // the flags say about it. It runs after validateMCPFlags, which loads the
 // servers a selector may name.
 func validateToolSelection(cfg *Config) error {
+	// Selectors only narrow the tools enabled by the operator.
+	for _, name := range core.BuiltinToolNames {
+		included := slices.Contains(cfg.ToolInclude, name)
+		if included && !cfg.EnableTool {
+			return fmt.Errorf("-tool-include %s requires -tool", name)
+		}
+		if !cfg.EnableTool || (len(cfg.ToolInclude) > 0 && !included) || slices.Contains(cfg.ToolExclude, name) {
+			cfg.ExcludedTools = append(cfg.ExcludedTools, name)
+		}
+	}
 	if len(cfg.ToolInclude) == 0 && len(cfg.ToolExclude) == 0 {
 		return nil
 	}
-	if !cfg.EnableTool {
-		return fmt.Errorf("-tool-include and -tool-exclude need -tool or -mcp-config")
+	if !cfg.toolsEnabled() {
+		return fmt.Errorf("-tool-include and -tool-exclude need -tool, -mcp-config or a notebook")
 	}
 	servers := make(map[string]bool, len(cfg.MCPServers))
 	for _, server := range cfg.MCPServers {
 		servers[server.Name] = true
 	}
-	include, err := parseToolSelectors("-tool-include", cfg.ToolInclude, servers)
+	include, err := parseServerSelectors("-tool-include", cfg.ToolInclude, servers)
 	if err != nil {
 		return err
 	}
-	exclude, err := parseToolSelectors("-tool-exclude", cfg.ToolExclude, servers)
+	exclude, err := parseServerSelectors("-tool-exclude", cfg.ToolExclude, servers)
 	if err != nil {
 		return err
-	}
-
-	// Built-in tools: named by include or not withheld at all, then
-	// withheld by exclude.
-	keep := make(map[string]bool, len(core.BuiltinToolNames))
-	for _, name := range core.BuiltinToolNames {
-		keep[name] = len(include) == 0
-	}
-	for _, sel := range include {
-		if sel.builtin {
-			keep[sel.name] = true
-		}
-	}
-	for _, sel := range exclude {
-		if sel.builtin {
-			keep[sel.name] = false
-		}
-	}
-	cfg.ExcludedTools = nil
-	for _, name := range core.BuiltinToolNames {
-		if !keep[name] {
-			cfg.ExcludedTools = append(cfg.ExcludedTools, name)
-		}
 	}
 
 	// Servers: a whole server named by include keeps every tool, one named
@@ -100,9 +86,6 @@ func validateToolSelection(cfg *Config) error {
 	selection := make(map[string]*mcp.ToolSelection, len(cfg.MCPServers))
 	wholeServer := make(map[string]bool)
 	for _, sel := range include {
-		if sel.builtin {
-			continue
-		}
 		if selection[sel.name] == nil {
 			selection[sel.name] = &mcp.ToolSelection{}
 		}
@@ -114,9 +97,6 @@ func validateToolSelection(cfg *Config) error {
 	}
 	dropped := make(map[string]bool)
 	for _, sel := range exclude {
-		if sel.builtin {
-			continue
-		}
 		if sel.tool == "" {
 			dropped[sel.name] = true
 			continue
@@ -132,7 +112,7 @@ func validateToolSelection(cfg *Config) error {
 			continue
 		}
 		sel := selection[server.Name]
-		if len(include) > 0 && (sel == nil || (len(sel.Include) == 0 && !wholeServer[server.Name])) {
+		if len(cfg.ToolInclude) > 0 && (sel == nil || (len(sel.Include) == 0 && !wholeServer[server.Name])) {
 			continue
 		}
 		if sel != nil {
@@ -151,10 +131,10 @@ func validateToolSelection(cfg *Config) error {
 	return nil
 }
 
-// parseToolSelectors reads one flag's selectors. Every name must be
+// parseServerSelectors reads one flag's selectors. Every name must be
 // something the run has, so a typo fails here rather than leaving a tool
 // exposed or hidden by accident.
-func parseToolSelectors(flag string, raw []string, servers map[string]bool) ([]toolSelector, error) {
+func parseServerSelectors(flag string, raw []string, servers map[string]bool) ([]toolSelector, error) {
 	out := make([]toolSelector, 0, len(raw))
 	for _, item := range raw {
 		name, tool, hasTool := strings.Cut(item, "/")
@@ -169,7 +149,7 @@ func parseToolSelectors(flag string, raw []string, servers map[string]bool) ([]t
 			}
 			out = append(out, toolSelector{name: name, tool: tool})
 		case isBuiltinToolName(name):
-			out = append(out, toolSelector{name: name, builtin: true})
+			continue // already handled above
 		case servers[name]:
 			out = append(out, toolSelector{name: name})
 		default:
@@ -180,10 +160,5 @@ func parseToolSelectors(flag string, raw []string, servers map[string]bool) ([]t
 }
 
 func isBuiltinToolName(name string) bool {
-	for _, builtin := range core.BuiltinToolNames {
-		if name == builtin {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(core.BuiltinToolNames, name)
 }

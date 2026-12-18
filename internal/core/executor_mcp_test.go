@@ -445,7 +445,7 @@ func TestExecutorRefusesExcludedBuiltinToolsAndKeepsMCPImages(t *testing.T) {
 		mcpToolCall("mcp", "mcp__github__list_issues", `{}`),
 	}, TestToolUI{})
 	for _, i := range []int{0, 1} {
-		if results[i].Code != errors.ErrCodeInvalidInput || !strings.Contains(results[i].Error, "-tool-include or -tool-exclude leaves it out") {
+		if results[i].Code != errors.ErrCodeInvalidInput || !strings.Contains(results[i].Error, "Check -tool, -tool-include and -tool-exclude") {
 			t.Fatalf("result %d = %#v, want a refusal naming the flags", i, results[i])
 		}
 	}

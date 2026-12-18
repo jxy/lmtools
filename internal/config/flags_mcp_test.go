@@ -17,7 +17,7 @@ func writeMCPConfig(t *testing.T, name, content string) string {
 	return path
 }
 
-func TestMCPConfigFlagLoadsServersAndImpliesTool(t *testing.T) {
+func TestMCPConfigEnablesOnlyServers(t *testing.T) {
 	path := writeMCPConfig(t, "mcp.json", `{"mcpServers":{"local":{"command":"fake-server","args":["--x"],"trust":true}}}`)
 	cfg, err := ParseFlags([]string{"-argo-user", "testuser", "-mcp-config", path})
 	if err != nil {
@@ -26,14 +26,11 @@ func TestMCPConfigFlagLoadsServersAndImpliesTool(t *testing.T) {
 	if len(cfg.MCPServers) != 1 || cfg.MCPServers[0].Name != "local" || cfg.MCPServers[0].Command != "fake-server" {
 		t.Fatalf("MCPServers = %+v", cfg.MCPServers)
 	}
-	if !cfg.EnableTool {
-		t.Fatal("-mcp-config did not imply -tool")
-	}
 	if len(cfg.MCPWarnings) != 1 || !strings.Contains(cfg.MCPWarnings[0], `unknown field "trust"`) {
 		t.Fatalf("MCPWarnings = %v", cfg.MCPWarnings)
 	}
 	opts := cfg.RequestOptions()
-	if !opts.ToolEnabled || opts.EffectiveSystem != prompts.ToolSystemPrompt {
+	if !opts.ToolEnabled || opts.EffectiveSystem != prompts.ToolSystemPromptWithoutCommand {
 		t.Fatalf("RequestOptions() = ToolEnabled %v, EffectiveSystem %q", opts.ToolEnabled, opts.EffectiveSystem)
 	}
 }

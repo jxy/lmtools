@@ -185,7 +185,7 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 		"-mcp-config", configPath,
 		"-tool-auto-approve",
 	}
-	stdout, stderr, err := runLmcCommand(t, lmcBin, args, "Say hi through the server")
+	stdout, stderr, err := runLmcCommand(t, lmcBin, append(args, "-tool"), "Say hi through the server")
 	if err != nil {
 		t.Fatalf("lmc failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
@@ -203,7 +203,7 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 	}
 	system := systemMessageText(t, first)
 	if !strings.Contains(system, "Instructions from MCP server fake:\nUse echo for echoing.") || !strings.Contains(system, "Rules for universal_command") {
-		t.Fatalf("system prompt = %q, want the tool prompt with the addendum", system)
+		t.Fatalf("expected command rules and server instructions, got %q", system)
 	}
 
 	toolMsg, follower := toolMessageAndFollower(t, provider.body(t, 1))
@@ -234,7 +234,8 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 		t.Fatalf("-show output = %q, want the image line under the result", shown)
 	}
 
-	// A resumed turn with the same servers keeps the session and its prompt.
+	// The same server is available on resume, but the saved prefix must
+	// not restore local tools or command rules from the preceding run.
 	stdout, stderr, err = runLmcCommand(t, lmcBin, append(args, "-resume", sessionID), "And again?")
 	if err != nil {
 		t.Fatalf("resume failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
@@ -243,8 +244,12 @@ func TestMCPToolOnChatWireRunsAndTheSessionKeepsIt(t *testing.T) {
 		t.Fatalf("the resume forked the session:\n%s", stderr)
 	}
 	resumed := provider.body(t, provider.count()-1)
-	if !strings.Contains(systemMessageText(t, resumed), "Instructions from MCP server fake:") {
-		t.Fatal("the resumed request lost the addendum")
+	if tools := toolNames(t, resumed); len(tools) != 1 || tools[0] != toolName {
+		t.Fatalf("resumed tools = %v", tools)
+	}
+	system = systemMessageText(t, resumed)
+	if !strings.Contains(system, "Instructions from MCP server fake:") || strings.Contains(system, "Rules for universal_command") {
+		t.Fatalf("expected server instructions without command rules on resume, got %q", system)
 	}
 	if got := strings.Count(string(mustJSON(t, resumed)), wantURL); got != 1 {
 		t.Fatalf("the resumed request carries the image %d times, want once", got)
@@ -297,6 +302,47 @@ func TestMCPWhitelistRulesGovernScriptedRuns(t *testing.T) {
 			content, _ := toolMsg["content"].(string)
 			if !strings.Contains(content, tt.wantText) {
 				t.Fatalf("tool message content = %q, want %q", content, tt.wantText)
+			}
+		})
+	}
+}
+
+// Automatic approval must not enable an unadvertised local tool.
+func TestLocalToolsRequireFlag(t *testing.T) {
+	bin := getLmcBinary(t)
+	cfg := writeMCPConfigFile(t, "fake", echoScenario(), nil)
+	key := writeTestAPIKeyFile(t, "test-openai-key")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "unexpected")
+	image := filepath.Join(dir, "note.png")
+	if err := os.WriteFile(image, integrationPNG, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := fmt.Sprintf(`{"command":["touch",%q]}`, marker)
+	for _, tc := range []struct {
+		name, tool, args string
+		flags            []string
+	}{
+		{"plain", core.UniversalCommandToolName, command, nil},
+		{"server", core.UniversalCommandToolName, command, []string{"-mcp-config", cfg}},
+		{"server and notebook", core.ViewImageToolName, fmt.Sprintf(`{"path":%q}`, image), []string{"-mcp-config", cfg, "-notebook", t.TempDir(), "-context-policy", "full", "-tool=false"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := newMCPProviderServer(t, tc.tool, tc.args)
+			args := []string{
+				"-provider", "openai", "-provider-url", provider.URL + "/v1",
+				"-api-key-file", key, "-model", "gpt-test", "-no-session", "-tool-auto-approve",
+			}
+			args = append(args, tc.flags...)
+			if _, stderr, err := runLmcCommand(t, bin, args, "Use the configured server."); err != nil {
+				t.Fatalf("%v: %s", err, stderr)
+			}
+			msg, _ := toolMessageAndFollower(t, provider.body(t, 1))
+			if !strings.Contains(fmt.Sprint(msg["content"]), tc.tool+" is not available") {
+				t.Errorf("expected a disabled tool result, got %v", msg)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("unexpected local execution: %v", err)
 			}
 		})
 	}
@@ -361,8 +407,8 @@ func TestMCPServerFailuresAreReportedOrSkipped(t *testing.T) {
 				if !strings.Contains(stderr, `skipping optional MCP server "broken"`) {
 					t.Fatalf("stderr lacks the skip warning:\n%s", stderr)
 				}
-				if names := toolNames(t, provider.body(t, 0)); len(names) != 2 {
-					t.Fatalf("advertised tools = %v, want the built-in ones alone", names)
+				if names := toolNames(t, provider.body(t, 0)); len(names) != 0 {
+					t.Fatalf("skipping a server enabled tools: %v", names)
 				}
 				return
 			}
@@ -422,6 +468,12 @@ func TestToolSelectionFlagsGovernTheRun(t *testing.T) {
 		{
 			name:       "excluding a server skips its launch",
 			args:       []string{"-tool-exclude", "broken"},
+			wantOut:    []string{echo},
+			wantAbsent: []string{"broken", core.UniversalCommandToolName, core.ViewImageToolName},
+		},
+		{
+			name:       "explicit local tools alongside the server",
+			args:       []string{"-tool-exclude", "broken", "-tool"},
 			wantOut:    []string{echo, core.UniversalCommandToolName, core.ViewImageToolName, "Rules for universal_command"},
 			wantAbsent: []string{"broken"},
 		},
@@ -433,7 +485,7 @@ func TestToolSelectionFlagsGovernTheRun(t *testing.T) {
 		},
 		{
 			name:       "excluding tools keeps the others",
-			args:       []string{"-tool-exclude", "broken,fake/echo,view_image"},
+			args:       []string{"-tool", "-tool-exclude", "broken,fake/echo,view_image"},
 			wantOut:    []string{core.UniversalCommandToolName, "Rules for universal_command"},
 			wantAbsent: []string{echo, core.ViewImageToolName},
 		},

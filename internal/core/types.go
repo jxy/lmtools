@@ -69,10 +69,8 @@ type RequestOptions struct {
 	// tools are advertised after the built-in ones and the executor routes
 	// calls to them through it.
 	MCP MCPTools
-	// ExcludedTools are the built-in tools the run withholds: named by
-	// -tool-exclude, or left out of -tool-include. They are not advertised,
-	// the executor refuses a call to one, and the built-in tool prompt does
-	// without the command rules when universal_command is among them.
+	// ExcludedTools lists built-ins withheld because -tool is off or a
+	// filter omitted them. The prompt, tool list and executor all use it.
 	ExcludedTools []string
 }
 

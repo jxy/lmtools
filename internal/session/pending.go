@@ -89,6 +89,8 @@ func validateDeveloperHistory(cfg core.RequestOptions, h History) error {
 // notebookTools names the MCP server that holds the notebook tools.
 const notebookTools = "notebook"
 
+var errPendingTools = stdErrors.New("pending tool calls require -tool for local tools or -mcp-config for external servers")
+
 // ResolvePending resolves the tool calls pending at the head. It is a step
 // of its own, run before a request is prepared, so that retrying a provider
 // request never runs a tool. setup runs once the pending calls are known.
@@ -136,7 +138,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 				return resolution, notebookCallError(call, madeFor)
 			}
 		}
-		return resolution, lmerrors.WrapError("execute pending tools", fmt.Errorf("pending tool calls require -tool to continue"))
+		return resolution, lmerrors.WrapError("execute pending tools", errPendingTools)
 	}
 	if cfg.ImplicitNotebookTools {
 		tools := core.AdvertisedTools(cfg)
@@ -144,7 +146,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 			if !slices.ContainsFunc(tools, func(t core.ToolDefinition) bool {
 				return t.Name == call.Name && (call.MCPServer == "" || call.MCPServer == t.MCPServer) && (call.MCPTool == "" || call.MCPTool == t.MCPTool)
 			}) {
-				return resolution, fmt.Errorf("pending tool call %q requires -tool or its explicit tool selection to continue", call.Name)
+				return resolution, fmt.Errorf("%s: %w", call.Name, errPendingTools)
 			}
 		}
 	}

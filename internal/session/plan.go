@@ -131,7 +131,7 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 
 	if calls, _ := pendingCalls(h); len(calls) > 0 && mode != PendingToolSkip {
 		if !opts.ToolEnabled {
-			return nil, fmt.Errorf("pending tool calls require -tool to continue")
+			return nil, errPendingTools
 		}
 		if mode == PendingToolExecute {
 			return nil, fmt.Errorf("%d pending tool call(s) must be resolved before the request is prepared", len(calls))

@@ -43,7 +43,7 @@ func TestNotebookDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.EnableTool || !cfg.RequestOptions().ImplicitNotebookTools || !slices.Contains(cfg.ExcludedTools, "universal_command") || len(cfg.MCPServers) != 2 {
+	if !cfg.RequestOptions().ToolEnabled || !cfg.RequestOptions().ImplicitNotebookTools || !slices.Contains(cfg.ExcludedTools, "universal_command") || len(cfg.MCPServers) != 2 {
 		t.Fatal(cfg.ExcludedTools, cfg.MCPServers)
 	}
 	if b := cfg.Context; b.Policy != "handoff" || !b.NotebookDefault || !b.Early || b.Notebook != book || !strings.Contains(b.Initial, "empty") {
