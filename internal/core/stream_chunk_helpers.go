@@ -161,6 +161,7 @@ func ParseOpenAIStreamChunk(data []byte) (ParsedOpenAIStreamChunk, error) {
 			FinishReason string `json:"finish_reason"`
 			Delta        struct {
 				Content          json.RawMessage `json:"content"`
+				Refusal          string          `json:"refusal"`
 				ReasoningContent string          `json:"reasoning_content"`
 				Reasoning        string          `json:"reasoning"`
 				ToolCalls        []struct {
@@ -198,7 +199,7 @@ func ParseOpenAIStreamChunk(data []byte) (ParsedOpenAIStreamChunk, error) {
 
 	parsed.Choices = make([]ParsedOpenAIStreamChoice, 0, len(raw.Choices))
 	for _, rawChoice := range raw.Choices {
-		blocks, err := parseOpenAIChatContent(rawChoice.Delta.Content)
+		blocks, err := parseOpenAIChatReply(rawChoice.Delta.Content, rawChoice.Delta.Refusal)
 		if err != nil {
 			return ParsedOpenAIStreamChunk{}, err
 		}

@@ -37,3 +37,23 @@ func TestParseOpenAIResponseWithTools_NormalizesJSONStringArguments(t *testing.T
 		t.Fatalf("toolCalls[0].Args = %q, want raw JSON object", string(toolCalls[0].Args))
 	}
 }
+
+func TestChatRefusalText(t *testing.T) {
+	const reply = "Cannot help."
+	for _, message := range []string{
+		`{"content":null,"refusal":"Cannot help."}`,
+		`{"content":[{"type":"refusal","refusal":"Cannot help."}]}`,
+		`{"content":"Cannot help.","refusal":"Cannot help."}`,
+	} {
+		got, err := parseOpenAIResponseDetailed([]byte(`{"choices":[{"message":`+message+`,"finish_reason":"stop"}]}`), false)
+		if err != nil || got.Text != reply || len(got.Blocks) != 1 || got.Blocks[0] != (TextBlock{Text: reply}) || got.IncompleteReason != "" {
+			t.Errorf("buffered response %+v, %v", got, err)
+		}
+	}
+	stream := "data: " + `{"choices":[{"index":0,"delta":{"refusal":"Cannot "}}]}` + "\n\n" +
+		"data: " + `{"choices":[{"index":0,"delta":{"refusal":"help."},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	got, _, err := parseOpenAIChatFixtureStream(t, []byte(stream))
+	if err != nil || got.Text != reply || openAIChatContentText(got.Blocks) != reply || got.IncompleteReason != "" {
+		t.Fatalf("streamed response %+v, %v", got, err)
+	}
+}

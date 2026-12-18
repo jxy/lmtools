@@ -58,6 +58,7 @@ func parseOpenAIResponseDetailed(data []byte, isEmbed bool) (Response, error) {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
 				Content          json.RawMessage `json:"content"`
+				Refusal          string          `json:"refusal"`
 				ReasoningContent string          `json:"reasoning_content"`
 				Reasoning        string          `json:"reasoning"`
 				ToolCalls        []struct {
@@ -122,7 +123,7 @@ func parseOpenAIResponseDetailed(data []byte, isEmbed bool) (Response, error) {
 	if reasoning, ok := OpenAIChatReasoning(msg.ReasoningContent, msg.Reasoning); ok {
 		blocks = append(blocks, reasoning)
 	}
-	content, err := parseOpenAIChatContent(msg.Content)
+	content, err := parseOpenAIChatReply(msg.Content, msg.Refusal)
 	if err != nil {
 		return Response{}, fmt.Errorf("failed to decode response content: %w", err)
 	}

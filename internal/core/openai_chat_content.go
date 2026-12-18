@@ -12,6 +12,16 @@ import (
 // guessing from a model name or changing ordinary OpenAI messages.
 const openAIThinkingChunkType = "thinking"
 
+// A completed Chat answer may put its visible text in refusal instead of
+// content. Keep it in the same transcript and display path as Responses.
+func parseOpenAIChatReply(raw json.RawMessage, refusal string) ([]Block, error) {
+	blocks, err := parseOpenAIChatContent(raw)
+	if err == nil && refusal != "" && openAIChatContentText(blocks) == "" {
+		blocks = append(blocks, TextBlock{Text: refusal})
+	}
+	return blocks, err
+}
+
 func parseOpenAIChatContent(raw json.RawMessage) ([]Block, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -36,6 +46,7 @@ func parseOpenAIChatContent(raw json.RawMessage) ([]Block, error) {
 		var chunk struct {
 			Type     string `json:"type"`
 			Text     string `json:"text"`
+			Refusal  string `json:"refusal"`
 			Thinking []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
@@ -47,6 +58,8 @@ func parseOpenAIChatContent(raw json.RawMessage) ([]Block, error) {
 		switch chunk.Type {
 		case "text":
 			blocks = append(blocks, TextBlock{Text: chunk.Text})
+		case "refusal":
+			blocks = append(blocks, TextBlock{Text: chunk.Refusal})
 		case openAIThinkingChunkType:
 			var text strings.Builder
 			for _, inner := range chunk.Thinking {
