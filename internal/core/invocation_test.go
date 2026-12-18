@@ -127,6 +127,8 @@ type cancelAwareStore struct {
 	resultSaveErr []error
 }
 
+func (s *cancelAwareStore) SaveHostMessage(ctx context.Context, _ TextBlock) error { return ctx.Err() }
+
 func (s *cancelAwareStore) GetPath() string { return "memory" }
 
 func (s *cancelAwareStore) SaveAssistant(_ context.Context, _ string, calls []ToolCall, _ string) (string, string, error) {

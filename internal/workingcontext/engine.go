@@ -321,7 +321,9 @@ func completedBatch(raw []core.TypedMessage, i int) bool {
 
 func cutPoint(raw []core.TypedMessage, from, end int) (int, bool) {
 	for i := end - 1; i >= from; i-- {
-		if raw[i].Role == "assistant" && !hasCall(raw[i]) {
+		// An answer followed by an automatic job notice is provisional.
+		// Keep the original request when cutting during this turn.
+		if raw[i].Role == "assistant" && !hasCall(raw[i]) && (i+1 == len(raw) || !core.IsJobNotice(raw[i+1].Blocks)) {
 			return i + 1, false
 		}
 		if completedBatch(raw, i) {
@@ -404,7 +406,7 @@ func project(raw []core.TypedMessage, cp contextstate.Checkpoint, initial string
 		case "system", "developer":
 			msgs = append(msgs, m)
 		case "user":
-			if !resultMessage(m) {
+			if !resultMessage(m) && !core.IsJobNotice(m.Blocks) {
 				user = i
 			}
 		}
@@ -744,7 +746,7 @@ func shortTail(raw []core.TypedMessage, refs []contextstate.Ref, end, limit int)
 		}
 		parts = append(parts, part.String())
 		used += part.Len()
-		if raw[i].Role == "user" && !resultMessage(raw[i]) {
+		if raw[i].Role == "user" && !resultMessage(raw[i]) && !core.IsJobNotice(raw[i].Blocks) {
 			break
 		}
 	}

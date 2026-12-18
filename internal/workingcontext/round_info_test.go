@@ -43,3 +43,31 @@ func TestCarriedLegacyRoundPrefix(t *testing.T) {
 		t.Fatalf("carried line = %q, want %q", got.Text, want)
 	}
 }
+
+func TestJobNoticeKeepsTaskAcrossHandoff(t *testing.T) {
+	question := core.NewTextMessage("user", "original request")
+	call := core.TypedMessage{Role: "assistant", Blocks: []core.Block{core.ToolUseBlock{ID: "1", Name: "check"}}}
+	batch := core.TypedMessage{Role: "user", Blocks: []core.Block{core.ToolResultBlock{ToolUseID: "1"}, core.RoundInfo{Number: 1, Limit: 4, Jobs: "job 1 running"}.Block()}}
+	raw := []core.TypedMessage{
+		question, call, batch, core.NewTextMessage("assistant", "early"),
+		{Role: "user", Blocks: []core.Block{core.TextBlock{Host: "jobs", Text: "job 1 finished"}}},
+	}
+	end, mid := cutPoint(raw, 0, len(raw))
+	if end != 3 || !mid {
+		t.Fatalf("cut=%d mid=%v", end, mid)
+	}
+	engine := Engine{}
+	view := engine.projection(raw, contextstate.Checkpoint{Count: end, Continue: mid})
+	if !reflect.DeepEqual(view[1], question) || !reflect.DeepEqual(view[len(view)-1], raw[4]) {
+		t.Fatal(view)
+	}
+	line := view[2].Blocks
+	if !strings.Contains(line[len(line)-1].(core.TextBlock).Text, "job 1 running") {
+		t.Fatal(line)
+	}
+	raw = append(raw, call, batch)
+	view = engine.projection(raw, contextstate.Checkpoint{Count: len(raw), Continue: true})
+	if !reflect.DeepEqual(view[1], question) {
+		t.Fatal("job notice replaced the original request")
+	}
+}

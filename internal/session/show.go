@@ -99,12 +99,12 @@ func showSystemOnly(w io.Writer, at Ref, settings Settings) {
 }
 
 // lastTurnsStart finds where the last n turns begin: the nth user message
-// from the end that is not a round of tool results or a pin event. Fewer
+// from the end that is not tool results, a host notice or a pin event. Fewer
 // turns show all.
 func lastTurnsStart(h History, n int) int {
 	found := 0
 	for i := len(h.Messages) - 1; i >= 0; i-- {
-		if h.Messages[i].Role != core.RoleUser || isToolResults(h.Contents[i]) || h.Messages[i].Pin != nil {
+		if h.Messages[i].Role != core.RoleUser || isToolResults(h.Contents[i]) || core.IsJobNotice(h.Contents[i].Blocks) || h.Messages[i].Pin != nil {
 			continue
 		}
 		if found++; found == n {
@@ -133,6 +133,8 @@ func Kind(m Message, c Content) string {
 		return "assistant response and pending tool calls"
 	case m.Role == core.RoleAssistant:
 		return "assistant response"
+	case core.IsJobNotice(c.Blocks):
+		return "job notification"
 	case m.Role == core.RoleUser:
 		return "user input"
 	case m.Role == core.RoleDeveloper:
@@ -150,6 +152,8 @@ func showMessage(w io.Writer, m Message, c Content, tree Tree, knownCalls map[st
 		label = "pin " + m.Pin.Action
 	case isToolResults(c):
 		label = "tool results"
+	case core.IsJobNotice(c.Blocks):
+		label = "job notification"
 	}
 	place := m.ID + " after " + m.Parent
 	if m.Parent == "" {
@@ -178,7 +182,10 @@ func showMessage(w io.Writer, m Message, c Content, tree Tree, knownCalls map[st
 	for _, block := range c.Blocks {
 		switch b := block.(type) {
 		case core.TextBlock:
-			if b.Host != "" {
+			if b.Host != "" && b.Host != "jobs" {
+				if b.Round != nil && b.Round.Jobs != "" {
+					fmt.Fprintln(w, "[lmc]", b.Round.Jobs)
+				}
 				continue
 			}
 			if !isToolResults(c) || strings.TrimSpace(b.Text) != "" {

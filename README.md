@@ -179,6 +179,11 @@ and keeps its command timeout. The model can check output, wait or cancel
 with `universal_command_background_job_control`. Job IDs last for one turn.
 Use `-tool-include universal_command` for foreground commands alone.
 
+`lmc` reports running jobs and completions with tool results. If the model
+answers early, `lmc` waits locally for the remaining jobs and sends their
+statuses together in one automatic user message marked `[lmc]`. The model
+can then read the output and finish the task.
+
 #### MCP servers
 
 Use `-mcp-config` to connect Model Context Protocol (MCP) servers. Review

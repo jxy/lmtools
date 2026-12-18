@@ -303,6 +303,11 @@ func (t toolStore) SaveToolResults(ctx context.Context, results []core.ToolResul
 	return t.GetPath(), m.ID, err
 }
 
+func (t toolStore) SaveHostMessage(ctx context.Context, block core.TextBlock) error {
+	_, err := t.s.appendOne(ctx, Entry{Role: core.RoleUser, Content: Content{Blocks: []core.Block{block}}})
+	return err
+}
+
 func (t toolStore) GetPath() string {
 	return t.s.Ref().String()
 }

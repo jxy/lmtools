@@ -176,3 +176,50 @@ func TestBackgroundTurnCleanup(t *testing.T) {
 		t.Fatal(j.result)
 	}
 }
+
+func TestBackgroundFeedback(t *testing.T) {
+	e := testJobs(t, RequestOptions{})
+	jobRun(t, e, jobCommand("true"))
+	jobRun(t, e, jobCommand("sleep", "10"))
+	<-e.background.list[0].done
+	first := e.background.feedback(nil)
+	if !strings.Contains(first, "job 1 exit 0") || !strings.Contains(first, "job 2 running") {
+		t.Fatal(first)
+	}
+	if next := e.background.feedback(nil); next != "job 2 running" {
+		t.Fatal(next)
+	}
+	jobRun(t, e, jobAction(2, "cancel"))
+	if e.background.pending() || e.background.feedback(nil) != "" {
+		t.Fatal("repeated completion")
+	}
+}
+
+func TestBackgroundWaitBatchesNotices(t *testing.T) {
+	e := testJobs(t, RequestOptions{})
+	store := NewMemorySessionStore("", "")
+	tc := ToolContext{Ctx: t.Context(), ExecCfg: ToolExecutionConfig{Store: store}}
+	jobRun(t, e, jobCommand("true"))
+	jobRun(t, e, jobCommand("false"))
+	if err := e.background.notify(tc); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ := store.Messages("")
+	if len(msgs) != 1 || !IsJobNotice(msgs[0].Blocks) || e.background.pending() {
+		t.Fatal(msgs)
+	}
+	text := msgs[0].Blocks[0].(TextBlock).Text
+	if !strings.Contains(text, "job 1 exit 0") || !strings.Contains(text, "job 2 exit 1") {
+		t.Fatal(text)
+	}
+	jobRun(t, e, jobCommand("sleep", "10"))
+	var cancel context.CancelFunc
+	tc.Ctx, cancel = context.WithCancel(t.Context())
+	cancel()
+	if err := e.background.notify(tc); err != context.Canceled {
+		t.Fatalf("cancelled notice: %v", err)
+	}
+	if msgs, _ := store.Messages(""); len(msgs) != 1 {
+		t.Fatal(msgs)
+	}
+}

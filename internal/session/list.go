@@ -83,6 +83,8 @@ func (s *Store) listLine(number string, m Message) string {
 		label = "pin"
 	case isToolResults(c):
 		label = "tool results"
+	case core.IsJobNotice(c.Blocks):
+		label = "job notification"
 	case c.Tools != nil && len(c.Tools.Calls) > 0:
 		label = "assistant tool calls"
 	}

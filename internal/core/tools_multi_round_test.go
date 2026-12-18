@@ -101,6 +101,11 @@ func TestRequestToolRoundLimitReset(t *testing.T) {
 	})
 }
 
+func (m *mockSessionStore) SaveHostMessage(ctx context.Context, b TextBlock) error {
+	_, _, err := m.SaveToolResults(ctx, nil, b.Text)
+	return err
+}
+
 func (m *mockSessionStore) GetPath() string {
 	return m.path
 }

@@ -79,6 +79,82 @@ func (jobs *commandJobs) files() []commandFileClaim {
 	return files
 }
 
+// IsJobNotice distinguishes an automatic follow-up from the user's task.
+// A resumed request may also carry a run settings block.
+func IsJobNotice(blocks []Block) bool {
+	for _, b := range blocks {
+		if t, ok := b.(TextBlock); ok && t.Host == "jobs" {
+			return true
+		}
+	}
+	return false
+}
+
+// A terminal control result already delivered the completion. A status
+// taken while the job was running still needs a later notification.
+func (jobs *commandJobs) pending() bool {
+	for _, j := range jobs.list {
+		if !j.reported.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// feedback runs between batches. Only host status goes in user messages.
+// Process output belongs in a tool result, even when the command failed.
+func (jobs *commandJobs) feedback(notifier Notifier) string {
+	var lines []string
+	for _, j := range jobs.list {
+		if j.reported.Load() {
+			continue
+		}
+		if !j.finished() {
+			lines = append(lines, fmt.Sprintf("job %d running", j.id))
+			continue
+		}
+		j.reported.Store(true)
+		status := strings.TrimPrefix(j.result.CommandStatus, "[lmc] ")
+		if status == "" || (j.result.Error != "" && strings.HasPrefix(status, "exit 0 ")) {
+			status = "failed"
+		}
+		line := fmt.Sprintf("job %d %s", j.id, status)
+		lines = append(lines, line)
+		if notifier != nil {
+			notifier.Infof("Background %s", line)
+		}
+	}
+	return strings.Join(lines, ", ")
+}
+
+// If the model answered early, wait locally and continue once for the
+// whole set. No provider requests or extra tool rounds while waiting.
+func (jobs *commandJobs) notify(tc ToolContext) error {
+	waiting := false
+	for _, j := range jobs.list {
+		if j.reported.Load() {
+			continue
+		}
+		if !waiting && tc.Notifier != nil && !j.finished() {
+			tc.Notifier.Infof("Waiting for background jobs to finish.")
+			waiting = true
+		}
+		select {
+		case <-tc.Ctx.Done():
+			return tc.Ctx.Err()
+		case <-j.done:
+		}
+	}
+	if err := tc.Ctx.Err(); err != nil {
+		return err
+	}
+	notice := TextBlock{Host: "jobs", Text: "[lmc] Automatic background completion: " + jobs.feedback(tc.Notifier) + ". Review the results and finish the task."}
+	if err := tc.ExecCfg.Store.SaveHostMessage(tc.Ctx, notice); err != nil {
+		return fmt.Errorf("save background notification: %w", err)
+	}
+	return nil
+}
+
 // Close stops and joins all managed commands, including on provider errors.
 func (e *Executor) Close() {
 	for _, j := range e.background.list {

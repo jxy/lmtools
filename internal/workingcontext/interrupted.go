@@ -13,7 +13,7 @@ func interruptedWork(raw []core.TypedMessage, refs []contextstate.Ref, begin, en
 	start := begin
 	for start > 0 {
 		start--
-		if raw[start].Role == "user" && refs[start].Pin == nil && !resultMessage(raw[start]) {
+		if raw[start].Role == "user" && refs[start].Pin == nil && !resultMessage(raw[start]) && !core.IsJobNotice(raw[start].Blocks) {
 			break
 		}
 	}
@@ -24,6 +24,8 @@ func interruptedWork(raw []core.TypedMessage, refs []contextstate.Ref, begin, en
 		switch {
 		case refs[i].Pin != nil:
 			continue
+		case core.IsJobNotice(msg.Blocks):
+			waiting = true
 		case msg.Role == "user" && !resultMessage(msg):
 			if waiting && user != "" && i >= begin {
 				note = user + lastResult

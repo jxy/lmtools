@@ -106,6 +106,17 @@ func (s *MemorySessionStore) SaveAssistantResponse(ctx context.Context, response
 	return s.path, s.nextMessageIDLocked(), nil
 }
 
+func (s *MemorySessionStore) SaveHostMessage(ctx context.Context, block TextBlock) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.messages = append(s.messages, TypedMessage{Role: string(RoleUser), Blocks: []Block{block}})
+	s.nextMessageIDLocked()
+	return nil
+}
+
 func (s *MemorySessionStore) SaveToolResults(ctx context.Context, results []ToolResult, additionalText string) (string, string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", err

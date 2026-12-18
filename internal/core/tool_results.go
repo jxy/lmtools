@@ -6,6 +6,7 @@ import "fmt"
 // block so a handoff can update the estimate without parsing prose.
 type RoundInfo struct {
 	Number, Limit, Context, Window, Ceiling int
+	Jobs                                    string `json:"jobs,omitempty"`
 }
 
 func (r RoundInfo) Block() TextBlock {
@@ -15,6 +16,9 @@ func (r RoundInfo) Block() TextBlock {
 	}
 	if r.Ceiling > 0 {
 		s += fmt.Sprintf(" | handoff at %d", r.Ceiling)
+	}
+	if r.Jobs != "" {
+		s += " | " + r.Jobs
 	}
 	return TextBlock{Host: "round", Text: s, Round: &r}
 }

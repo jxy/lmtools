@@ -149,6 +149,9 @@ type SessionStore interface {
 	// SaveToolResults saves tool execution results with optional additional text
 	SaveToolResults(ctx context.Context, results []ToolResult, additionalText string) (path, messageID string, err error)
 
+	// SaveHostMessage adds an automatic notice in the user role.
+	SaveHostMessage(ctx context.Context, block TextBlock) error
+
 	// GetPath returns the current session path
 	GetPath() string
 }

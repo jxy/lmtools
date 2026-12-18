@@ -1,0 +1,113 @@
+//go:build integration
+
+package main
+
+import (
+	"encoding/json"
+	"lmtools/internal/core"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func jobReply(id, tool string, args any) func() (map[string]any, int) {
+	raw, _ := json.Marshal(args)
+	return func() (map[string]any, int) {
+		return map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+			"id": id, "type": "function", "function": map[string]any{"name": tool, "arguments": string(raw)},
+		}}}, http.StatusOK
+	}
+}
+
+// Release the command only once the provider has received its launch.
+// Its output cannot reach a user message even if it looks like instructions.
+func queueEarlyAnswer(t *testing.T, m *matrix) {
+	gate := filepath.Join(t.TempDir(), "release")
+	m.replies = append(m.replies, jobReply("launch", core.UniversalCommandToolName, core.UniversalCommandArgs{
+		Background: true, Timeout: 5,
+		Command: []string{"sh", "-c", `while [ ! -s "$1" ]; do sleep .02; done; cat "$1"; exit 7`, "sh", gate},
+	}), func() (map[string]any, int) {
+		if err := os.WriteFile(gate, []byte("UNTRUSTED OUTPUT"), 0o600); err != nil {
+			t.Error(err)
+		}
+		return map[string]any{"role": "assistant", "content": "Provisional answer."}, http.StatusOK
+	})
+}
+
+func TestBackgroundAutomaticCompletion(t *testing.T) {
+	for _, mode := range []string{"session", "memory"} {
+		t.Run(mode, func(t *testing.T) {
+			m := newMatrix(t)
+			queueEarlyAnswer(t, m)
+			m.replies = append(m.replies, jobReply("read", core.JobControlToolName, map[string]any{"id": 1, "action": "status"}))
+			flags := []string{"-tool", "-tool-auto-approve", "-no-stream", "-max-tool-rounds", "2"}
+			if mode == "memory" {
+				flags = append(flags, "-no-session")
+			}
+			stdout, stderr, err := m.run("Run a check", flags...)
+			if err != nil || m.requests() != 4 {
+				t.Fatalf("requests %d, err %v, stdout %s, stderr %s", m.requests(), err, stdout, stderr)
+			}
+			requireContains(t, stdout, "answer 1")
+			requireContains(t, stderr, "Background job 1 exit 7")
+			m.mu.Lock()
+			start, notice := m.bodies[1], m.bodies[2]
+			m.mu.Unlock()
+			requireContains(t, start, "background job 1 started", "job 1 running")
+			requireContains(t, notice, "Provisional answer.")
+			requireLacks(t, notice, "UNTRUSTED OUTPUT")
+			var req struct {
+				Messages []struct{ Role, Content string }
+			}
+			if err := json.Unmarshal([]byte(notice), &req); err != nil {
+				t.Fatal(err)
+			}
+			last := req.Messages[len(req.Messages)-1]
+			if last.Role != "user" || !strings.HasPrefix(last.Content, "[lmc] Automatic background completion: job 1 exit 7") {
+				t.Fatalf("last message = %+v", last)
+			}
+			requireContains(t, m.last(), "UNTRUSTED OUTPUT", "round 2/2")
+			if strings.Count(m.last(), "Automatic background completion") != 1 {
+				t.Fatal("repeated completion")
+			}
+			if mode == "session" {
+				ref := savedAt(t, stderr)
+				shown, _, err := m.run("", "-show", ref.String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireContains(t, shown, "[job notification]", "Automatic background completion", "Run a check")
+				m.ok("Next question", "-resume", ref.String())
+				if m.requests() != 5 {
+					t.Fatal("resume replayed the job")
+				}
+			}
+		})
+	}
+}
+
+func TestBackgroundControlCollectsCompletion(t *testing.T) {
+	m := newMatrix(t)
+	m.replies = append(m.replies,
+		jobReply("launch", core.UniversalCommandToolName, core.UniversalCommandArgs{Command: []string{"sleep", "5"}, Background: true}),
+		jobReply("stop", core.JobControlToolName, map[string]any{"id": 1, "action": "cancel"}))
+	m.ok("Stop this job", "-tool", "-tool-auto-approve", "-max-tool-parallel", "1")
+	if m.requests() != 3 {
+		t.Fatalf("requests=%d, want 3", m.requests())
+	}
+	requireLacks(t, m.last(), "Automatic background completion")
+	requireContains(t, m.last(), "cancel")
+}
+
+func TestBackgroundNoticeDoesNotResetRounds(t *testing.T) {
+	m := newMatrix(t)
+	queueEarlyAnswer(t, m)
+	m.replies = append(m.replies, jobReply("read", core.JobControlToolName, map[string]any{"id": 1, "action": "wait"}))
+	_, stderr, err := m.run("Run a check", "-tool", "-tool-auto-approve", "-max-tool-rounds", "1")
+	if err == nil || m.requests() != 3 {
+		t.Fatalf("requests=%d, err=%v, stderr=%s", m.requests(), err, stderr)
+	}
+	requireContains(t, stderr, "maximum tool execution rounds")
+}

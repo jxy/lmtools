@@ -331,8 +331,13 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		// an outcome does not stop the save either; the failure is reported
 		// once the save has been attempted.
 		additionalText := BuildTruncationNotes(results, response.ToolCalls)
-		if tc.ExecCfg.RoundInfo != nil && len(results) != 0 {
-			info := tc.ExecCfg.RoundInfo(round%maxRounds+1, response, results)
+		jobs := executor.background.feedback(tc.Notifier)
+		if len(results) > 0 && (tc.ExecCfg.RoundInfo != nil || jobs != "") {
+			info := RoundInfo{Number: round%maxRounds + 1, Limit: maxRounds}
+			if tc.ExecCfg.RoundInfo != nil {
+				info = tc.ExecCfg.RoundInfo(info.Number, response, results)
+			}
+			info.Jobs = jobs
 			results[len(results)-1].Round = &info
 		}
 		saveErr := persistToolResultsRound(tc.Ctx, tc.ExecCfg.Store, results, additionalText)
@@ -350,45 +355,49 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 			return finish(err)
 		}
 
-		// Build and send follow-up request
-		resp, err := BuildAndSendFollowupRequest(tc.Ctx, tc.Cfg, tc.ExecCfg, tc.Model, tc.ToolDefs, tc.MessagesFn, tc.Logger)
-		if err != nil {
-			return finish(err)
-		}
-		// HandleResponse closes the response body - no need to close it here
-
-		// Handle the response
-		response, err = HandleResponseWithOptions(tc.Ctx, tc.Cfg, resp, tc.Logger, tc.Notifier, ResponseParseOptions{
-			ArgoLegacy: tc.Cfg.ArgoLegacy,
-			ToolDefs:   tc.ToolDefs,
-			Output:     tc.Output,
-			Totals:     tc.Totals,
-		})
-		if err != nil {
-			return finish(fmt.Errorf("failed to handle tool result response: %w", err))
-		}
-		presentedUnsaved = ResponseHasContent(response)
-
-		// Update final text if we got a response
-		if response.Text != "" {
-			finalText = response.Text
-			finalStreamed = response.Streamed
-		}
-
-		// Save response if we have content, tool calls, or provider metadata to preserve.
-		if response.Text != "" || len(response.ToolCalls) > 0 || response.ThoughtSignature != "" || len(response.Blocks) > 0 {
-			if len(response.ToolCalls) > 0 {
-				if claim, err = claimRoundCalls(tc.ExecCfg.Journal, response.ToolCalls); err != nil {
-					return finish(err)
-				}
-			}
-			if err := persistAssistantRound(tc.Ctx, tc.ExecCfg.Store, response, tc.ExecCfg.ActualModel, tc.Logger); err != nil {
+		// An automatic notice continues the same turn. Only batches of
+		// tool calls advance the round counter.
+		for {
+			resp, err := BuildAndSendFollowupRequest(tc.Ctx, tc.Cfg, tc.ExecCfg, tc.Model, tc.ToolDefs, tc.MessagesFn, tc.Logger)
+			if err != nil {
 				return finish(err)
 			}
-			presentedUnsaved = false
-		}
-		if err := ValidateResponse(tc.Cfg, response); err != nil {
-			return finish(err)
+			response, err = HandleResponseWithOptions(tc.Ctx, tc.Cfg, resp, tc.Logger, tc.Notifier, ResponseParseOptions{
+				ArgoLegacy: tc.Cfg.ArgoLegacy,
+				ToolDefs:   tc.ToolDefs,
+				Output:     tc.Output,
+				Totals:     tc.Totals,
+			})
+			if err != nil {
+				return finish(fmt.Errorf("failed to handle tool result response: %w", err))
+			}
+			presentedUnsaved = ResponseHasContent(response)
+
+			if response.Text != "" {
+				finalText = response.Text
+				finalStreamed = response.Streamed
+			}
+
+			if presentedUnsaved {
+				if len(response.ToolCalls) > 0 {
+					if claim, err = claimRoundCalls(tc.ExecCfg.Journal, response.ToolCalls); err != nil {
+						return finish(err)
+					}
+				}
+				if err := persistAssistantRound(tc.Ctx, tc.ExecCfg.Store, response, tc.ExecCfg.ActualModel, tc.Logger); err != nil {
+					return finish(err)
+				}
+				presentedUnsaved = false
+			}
+			if err := ValidateResponse(tc.Cfg, response); err != nil {
+				return finish(err)
+			}
+			if len(response.ToolCalls) > 0 || !executor.background.pending() {
+				break
+			}
+			if err := executor.background.notify(tc); err != nil {
+				return finish(err)
+			}
 		}
 	}
 

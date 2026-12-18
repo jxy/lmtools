@@ -181,7 +181,7 @@ func commandDefinition(background bool) ToolDefinition {
 	if background {
 		properties["background"] = map[string]any{
 			"type":        "boolean",
-			"description": "Start a job while doing independent work. Use " + JobControlToolName + " to check, wait or cancel. Jobs last for this turn.",
+			"description": "Start a job while doing independent work. Use " + JobControlToolName + " to check, wait or cancel. Completion is reported automatically. Jobs last for this turn.",
 		}
 	}
 	return ToolDefinition{
