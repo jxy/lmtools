@@ -297,9 +297,9 @@ func (s *Server) streamFromAnthropic(ctx context.Context, anthReq *AnthropicRequ
 }
 
 // Messages relays can send the event name in the JSON alone. All output
-// formats must see the same name, including the final refusal decision.
+// formats stop at the terminal event, even if the connection stays open.
 func consumeMessagesStream(body io.Reader, onData func(string, json.RawMessage) error) error {
-	return consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
+	err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
 		// The ALCF gateway sends a refusal as a Chat Completions chunk, also on
 		// its Messages route; the handler turns the error into an error event.
 		if message, ok := core.ALCFGatewayRefusal(data); ok {
@@ -317,14 +317,24 @@ func consumeMessagesStream(body io.Reader, onData func(string, json.RawMessage) 
 		if envelope.Type != "" && currentEvent != envelope.Type {
 			return fmt.Errorf("upstream Messages event name and type disagree")
 		}
-		return onData(currentEvent, data)
+		if err := onData(currentEvent, data); err != nil {
+			return err
+		}
+		if currentEvent == EventMessageStop || currentEvent == EventError {
+			return errStopConsumingSSERecords
+		}
+		return nil
 	})
+	if errors.Is(err, errStopConsumingSSERecords) {
+		return nil
+	}
+	return err
 }
 
 // parseAnthropicStream parses Anthropic's SSE format
 func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHandler) error {
 	log := logger.From(handler.ctx)
-	if err := consumeMessagesStream(body, func(currentEvent string, data json.RawMessage) error {
+	return consumeMessagesStream(body, func(currentEvent string, data json.RawMessage) error {
 		recognized := warnAnthropicStreamEventFields(handler.ctx, currentEvent, data, true)
 		switch currentEvent {
 		case EventMessageStart:
@@ -391,14 +401,7 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 			return handler.SendEvent(EventMessageDelta, data)
 
 		case EventMessageStop:
-			var evt MessageStopEvent
-			if err := json.Unmarshal(data, &evt); err != nil {
-				return fmt.Errorf("invalid upstream %s: %v", currentEvent, err)
-			}
-			if err := handler.SendEvent(EventMessageStop, data); err != nil {
-				return err
-			}
-			return errStopConsumingSSERecords
+			return handler.SendEvent(EventMessageStop, data)
 
 		case EventPing:
 			var evt PingEvent
@@ -416,7 +419,7 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 				return err
 			}
 			log.Errorf("Anthropic upstream stream error: %s: %s", evt.Error.Type, evt.Error.Message)
-			return errStopConsumingSSERecords
+			return nil
 
 		default:
 			if !recognized {
@@ -424,14 +427,7 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 			}
 			return nil
 		}
-	}); err != nil {
-		if errors.Is(err, errStopConsumingSSERecords) {
-			return nil
-		}
-		return err
-	}
-
-	return nil
+	})
 }
 
 // warnAnthropicStreamEventFields warns about the fields of an Anthropic stream
@@ -624,9 +620,7 @@ func (s *Server) convertAnthropicStreamToOpenAI(ctx context.Context, body io.Rea
 		}
 		return nil
 	}); err != nil {
-		if handleErr := handleStreamError(ctx, nil, "AnthropicToOpenAISSEScanner", err); handleErr != nil {
-			return handleErr
-		}
+		return handleStreamError(ctx, nil, "AnthropicToOpenAISSEScanner", err)
 	}
 
 	return nil

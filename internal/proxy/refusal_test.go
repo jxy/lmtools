@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestConvertedRefusal(t *testing.T) {
@@ -28,7 +30,9 @@ func TestConvertedRefusal(t *testing.T) {
 data: {"type":"message_stop"}
 
 `
-	reason, err := (&Server{}).convertAnthropicStreamToResponses(t.Context(), strings.NewReader(upstream), writer)
+	// A read failure after message_stop cannot undo a completed decision.
+	body := io.MultiReader(strings.NewReader(upstream), iotest.ErrReader(io.ErrUnexpectedEOF))
+	reason, err := (&Server{}).convertAnthropicStreamToResponses(t.Context(), body, writer)
 	if err != nil {
 		t.Fatal(err)
 	}
