@@ -45,10 +45,19 @@ when possible. If the writer cannot retain the group, group and other
 permissions are limited to the access both had before. Set directory and
 file permissions deliberately if several accounts share a notebook.
 
-If another writer revised the note first, read its revision and incorporate
-its changes before retrying `put`. A malformed or oversized note appears
-under `invalid_notes`. `read` returns the original in pages and supplies
-the revision needed to repair it. Binary repair pages use `base64`.
+Two sessions can use the same directory at once. Each `put` takes an
+exclusive lock on the directory while it checks the revision and replaces
+the file. Reads continue during a write. The lock ends when the write
+finishes, so it doesn't reserve a note while you draft an edit.
+
+If another writer saved different content first, read the latest revision
+and incorporate its changes before retrying `put`. Retrying identical
+content succeeds. Editors that write directly to the files bypass both
+the lock and the revision check.
+
+A malformed or oversized note appears under `invalid_notes`. Use `read`
+to get the original in pages and the revision needed to repair it.
+Binary repair pages use `base64`.
 `unreadable_notes` lists notes the server lacks permission to open.
 
 ## What the model sees

@@ -6,14 +6,32 @@ what goes upstream. For an unknown field path the proxy logs WARN the first
 time it sees it from a given source, then DEBUG on repeats. Direct Responses
 requests preserve unknown fields in the raw body. Chat and Messages handlers
 omit unknown top-level fields when they encode the parsed request.
-[Endpoint list and examples](../README.md#supported-endpoints)
+[Start the proxy and connect a client](../README.md#apiproxy)
 
 With a function available, required tool selection maps to `required` on
 Chat, `{"type":"any"}` on Messages and `ANY` on Google. Buffered and
 streamed requests follow the same rule.
 
-`GET /api/v1/models/` serves the same catalog as `GET /v1/models` for clients
-using the native Argo URL layout. Both use the configured provider.
+## Supported endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Health. Returns `{"status":"ok","name":"lmtools-proxy"}`. |
+| `GET` | `/api/hello` | Liveness. Returns `{"message":"hello"}`. |
+| `GET` | `/v1/models` | List the backend's models. Argo clients can also use `/api/v1/models/`. |
+| `POST` | `/v1/messages` | Anthropic Messages, including streaming. |
+| `POST` | `/v1/messages/count_tokens` | Count or estimate input tokens. |
+| `POST` | `/v1/chat/completions` | OpenAI Chat Completions, including streaming. |
+| `POST` | `/v1/responses` | Create a response. |
+| `POST` | `/v1/responses/input_tokens` | Count input for a Responses request. |
+| `POST` | `/v1/responses/compact` | Compact Responses input. |
+| `GET`, `DELETE` | `/v1/responses/{id}` | Fetch or delete a response. |
+| `POST` | `/v1/responses/{id}/cancel` | Cancel a response. |
+| `GET` | `/v1/responses/{id}/input_items` | List a response's input items. |
+| `POST` | `/v1/conversations` | Create a conversation. |
+| `GET`, `POST`, `DELETE` | `/v1/conversations/{id}` | Fetch, update, or delete a conversation. |
+| `GET`, `POST` | `/v1/conversations/{id}/items` | List or add items. |
+| `GET`, `DELETE` | `/v1/conversations/{id}/items/{item_id}` | Fetch or delete an item. |
 
 ## Canonical Internal Request Fields
 
@@ -378,7 +396,7 @@ passes `top_k` separately to the Google renderer, and Responses handles
   and forwards a miss upstream. `POST /v1/conversations` has no ID and goes
   upstream in this configuration. The local `/v1/conversations` collection
   supports `POST` and returns 405 for `GET`. The process remembers model
-  aliases by response ID for upstream retrievals. [Lifecycle endpoints](../README.md#supported-endpoints)
+  aliases by response ID for upstream retrievals. [Lifecycle endpoints](#supported-endpoints)
 - Local input item and conversation item lists support `after`, `limit`
   (1–100, default 20), and `order` (`asc` or `desc`, default `desc`).
   The local list handler ignores `include`. Direct lifecycle forwarding
