@@ -318,6 +318,15 @@ func TestHistoryDoesNotEchoPendingQuestionOrRevealPrivateBlocks(t *testing.T) {
 			t.Fatalf("leaked %q: %v %v", word, p, err)
 		}
 	}
+	for word, want := range map[string]int{"missing-marker": 0, "jade": 1} {
+		p, err := h.search(t.Context(), query{Query: word, Scope: "default"})
+		if err != nil || len(p.Hits) != want {
+			t.Fatalf("explicit default for %q: %v %v", word, p, err)
+		}
+	}
+	if _, err := h.search(t.Context(), query{Query: "jade", Scope: "unknown"}); err == nil {
+		t.Fatal("unknown scope accepted")
+	}
 	p, err := h.search(context.Background(), query{Query: "missing-marker", Scope: "all"})
 	if err != nil || len(p.Hits) != 1 || p.Hits[0].Turn != 5 {
 		t.Fatal(p, err)

@@ -325,14 +325,18 @@ func phaseRequest(messages []core.TypedMessage) bool {
 	return false
 }
 
-var historyKinds = []string{"", "user", "assistant", "call", "result", "tool"}
+var (
+	historyKinds  = []string{"", "user", "assistant", "call", "result", "tool"}
+	historyScopes = []string{"", "default", "all", "archived"}
+)
 
 var historyDefs = func() []mcp.Tool {
 	kind := map[string]any{"type": "string", "enum": historyKinds}
+	scope := map[string]any{"type": "string", "enum": historyScopes}
 	s := map[string]string{"type": "string"}
 	n := map[string]string{"type": "integer"}
 	return []mcp.Tool{
-		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Filter by tool name or kind (call for arguments, result for output). An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": kind, "tool": s, "scope": s, "offset": n, "limit": n}, "query"),
+		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Filter by tool name or kind (call for arguments, result for output). An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": kind, "tool": s, "scope": scope, "offset": n, "limit": n}, "query"),
 		mcp.ObjectTool("read", "Read original text at a source ref and byte offset, at most 4096 bytes per call. Use the offset from search. A result gives the text's length in bytes and, unless it reaches the end, the next offset.", map[string]any{"ref": s, "offset": n, "limit": n}, "ref"),
 		mcp.ObjectTool("request_compaction", "Request a handoff after this tool batch. The result gives the decision, estimated progress and minimum in tokens.", map[string]any{}),
 	}
@@ -393,14 +397,14 @@ func (h *historyView) search(ctx context.Context, p query) (hits, error) {
 	if !slices.Contains(historyKinds, p.Kind) {
 		return result, fmt.Errorf("unknown kind %q, use %s or omit kind", p.Kind, strings.Join(historyKinds[1:], ", "))
 	}
-	if p.Scope != "" && p.Scope != "all" && p.Scope != "archived" {
-		return result, fmt.Errorf("scope must be all or archived")
+	if !slices.Contains(historyScopes, p.Scope) {
+		return result, fmt.Errorf("unknown scope %q, use %s or omit scope", p.Scope, strings.Join(historyScopes[1:], ", "))
 	}
 	if p.Scope == "archived" {
 		result.Messages = h.archived
 	}
 	skipUser := -1
-	if p.Scope == "" {
+	if p.Scope == "" || p.Scope == "default" {
 		for i := len(h.refs) - 1; i >= 0; i-- {
 			m := h.messages[i]
 			if m.Role == "assistant" && !hasCall(m) {
