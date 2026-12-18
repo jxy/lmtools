@@ -62,6 +62,7 @@ type AnthropicStreamState struct {
 	damagedText      bool
 	toolIDs          map[string]bool
 	stopReason       string
+	stopDetails      anthropicStopDetails
 	terminal         bool
 	failed           bool
 	pending          []ToolCall
@@ -106,12 +107,13 @@ type anthropicStreamEvent struct {
 		Data      string          `json:"data"`
 	} `json:"content_block"`
 	Delta struct {
-		Type        string  `json:"type"`
-		Text        string  `json:"text"`
-		Thinking    string  `json:"thinking"`
-		Signature   string  `json:"signature"`
-		PartialJSON *string `json:"partial_json"`
-		Reason      string  `json:"stop_reason"`
+		Type        string               `json:"type"`
+		Text        string               `json:"text"`
+		Thinking    string               `json:"thinking"`
+		Signature   string               `json:"signature"`
+		PartialJSON *string              `json:"partial_json"`
+		Reason      string               `json:"stop_reason"`
+		Details     anthropicStopDetails `json:"stop_details"`
 	} `json:"delta"`
 }
 
@@ -171,6 +173,9 @@ func (s *AnthropicStreamState) ParseLine(line string) (string, []ToolCall, bool,
 					return s.invalid("conflicting stop reasons")
 				}
 				s.stopReason = reason
+			}
+			if evt.Delta.Details.Category != "" {
+				s.stopDetails = evt.Delta.Details
 			}
 		}
 		// message_start reports input tokens under message.usage;
@@ -396,6 +401,7 @@ func (s *AnthropicStreamState) Usage() *Usage {
 
 // GoogleStreamState tracks current part and tool calls for Google streaming
 type GoogleStreamState struct {
+	refusalCategory          string
 	nextID                   uint64
 	lastTextThoughtSignature string
 	usage                    *Usage
@@ -411,6 +417,10 @@ func (s *GoogleStreamState) ParseLine(line string) (string, []ToolCall, bool, er
 		if err != nil {
 			// Return error to be logged
 			return "", nil, false, err
+		}
+
+		if parsed.RefusalCategory != "" {
+			s.refusalCategory = parsed.RefusalCategory
 		}
 
 		// Google restates usageMetadata on each chunk with running totals; the

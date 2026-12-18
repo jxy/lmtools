@@ -53,6 +53,11 @@ func ValidateResponse(cfg RequestOptions, response Response) error {
 			return fmt.Errorf("response incomplete: output token limit reached before an answer was produced; increase -max-tokens or reduce reasoning effort")
 		}
 		return fmt.Errorf("response incomplete: output token limit reached; partial answer retained; increase -max-tokens to allow a longer answer")
+	case "refusal":
+		if response.RefusalCategory != "" {
+			return fmt.Errorf("response incomplete: provider refusal (%.64q)", response.RefusalCategory)
+		}
+		return fmt.Errorf("response incomplete: provider refusal")
 	case "content_filter":
 		return fmt.Errorf("response incomplete: the provider stopped generation because of its content filter")
 	case "invalid_stream":

@@ -20,27 +20,52 @@ func generateGoogleToolCallID() string {
 	return fmt.Sprintf("call_%d", n)
 }
 
-func parseGoogleResponseDetailed(data []byte, isEmbed bool) (Response, error) {
-	text, toolCalls, thoughtSignature, blocks, err := parseGoogleResponseWithMetadata(data, isEmbed)
-	if err != nil {
-		return Response{}, err
-	}
-	return Response{
-		Text:             text,
-		ToolCalls:        toolCalls,
-		Blocks:           blocks,
-		ThoughtSignature: thoughtSignature,
-	}, nil
+// Google reports blocked prompts before producing candidates and blocked
+// generations on a candidate. Only a rating marked blocked identifies the cause.
+type googleFeedback struct {
+	BlockReason   string `json:"blockReason"`
+	FinishReason  string `json:"finishReason"`
+	SafetyRatings []struct {
+		Category string `json:"category"`
+		Blocked  bool   `json:"blocked"`
+	} `json:"safetyRatings"`
 }
 
-func parseGoogleResponseWithMetadata(data []byte, isEmbed bool) (string, []ToolCall, string, []Block, error) {
+func (f googleFeedback) blockCategory() string {
+	reason := f.BlockReason
+	if reason == "" || reason == "BLOCK_REASON_UNSPECIFIED" {
+		switch f.FinishReason {
+		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION":
+			reason = f.FinishReason
+		default:
+			return ""
+		}
+	}
+	for _, rating := range f.SafetyRatings {
+		if rating.Blocked && rating.Category != "" {
+			return rating.Category
+		}
+	}
+	return reason
+}
+
+func (r Response) withGoogleBlock(category string) Response {
+	if category != "" {
+		r.IncompleteReason = "refusal"
+		r.RefusalCategory = category
+	}
+	return r
+}
+
+func parseGoogleResponseDetailed(data []byte, isEmbed bool) (Response, error) {
 	if isEmbed {
 		// Google AI doesn't support embeddings through this interface
-		return "", nil, "", nil, fmt.Errorf("google provider does not support embedding mode")
+		return Response{}, fmt.Errorf("google provider does not support embedding mode")
 	}
 
 	var resp struct {
-		Candidates []struct {
+		PromptFeedback googleFeedback `json:"promptFeedback"`
+		Candidates     []struct {
 			Content struct {
 				Parts []struct {
 					Text             string `json:"text"`
@@ -52,7 +77,7 @@ func parseGoogleResponseWithMetadata(data []byte, isEmbed bool) (string, []ToolC
 				} `json:"parts"`
 				Role string `json:"role"`
 			} `json:"content"`
-			FinishReason string `json:"finishReason"`
+			googleFeedback
 		} `json:"candidates"`
 		Error *struct {
 			Code    int    `json:"code"`
@@ -62,16 +87,19 @@ func parseGoogleResponseWithMetadata(data []byte, isEmbed bool) (string, []ToolC
 	}
 
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", nil, "", nil, fmt.Errorf("failed to decode response: %w", err)
+		return Response{}, fmt.Errorf("failed to decode response: %w", err)
 	}
 
 	if resp.Error != nil {
-		return "", nil, "", nil, fmt.Errorf("API error: %s (code: %d, status: %s)",
+		return Response{}, fmt.Errorf("API error: %s (code: %d, status: %s)",
 			resp.Error.Message, resp.Error.Code, resp.Error.Status)
 	}
 
+	if category := resp.PromptFeedback.blockCategory(); category != "" {
+		return Response{}.withGoogleBlock(category), nil
+	}
 	if len(resp.Candidates) == 0 {
-		return "", nil, "", nil, fmt.Errorf("no candidates in response")
+		return Response{}, fmt.Errorf("no candidates in response")
 	}
 
 	var text string
@@ -111,5 +139,7 @@ func parseGoogleResponseWithMetadata(data []byte, isEmbed bool) (string, []ToolC
 		}
 	}
 
-	return text, toolCalls, thoughtSignature, blocks, nil
+	return Response{
+		Text: text, ToolCalls: toolCalls, ThoughtSignature: thoughtSignature, Blocks: blocks,
+	}.withGoogleBlock(resp.Candidates[0].blockCategory()), nil
 }

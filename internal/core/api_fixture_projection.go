@@ -24,7 +24,9 @@ func ParseResponseProjection(provider string, data []byte) (map[string]interface
 		reply, err = parseAnthropicResponse(data, false)
 		text, toolCalls = reply.Text, reply.ToolCalls
 	case "google":
-		text, toolCalls, _, _, err = parseGoogleResponseWithMetadata(data, false)
+		var reply Response
+		reply, err = parseGoogleResponseDetailed(data, false)
+		text, toolCalls = reply.Text, reply.ToolCalls
 	case "argo":
 		text, toolCalls, err = parseArgoResponseWithTools(data, false)
 	default:

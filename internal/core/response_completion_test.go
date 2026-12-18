@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -80,6 +82,56 @@ func TestValidateResponseRejectsInvalidStructuredAnswers(t *testing.T) {
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error=%v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestProviderBlockDiagnostics(t *testing.T) {
+	const refusal = `"stop_reason":"refusal","stop_details":{"type":"refusal","category":"reasoning_extraction","explanation":"not for display"}`
+	const prompt = `{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[{"category":"ignored"},{"category":"HARM_CATEGORY_HARASSMENT","blocked":true}]}}`
+	const parts = `"content":{"parts":[{"text":"partial"},{"functionCall":{"name":"unapproved","args":{}}}]}`
+	sse := func(events ...string) string {
+		return "data: " + strings.Join(events, "\n\ndata: ") + "\n\n"
+	}
+	for _, tc := range []struct{ name, provider, body, stream, category, text string }{
+		{
+			"messages", "anthropic", `{"content":[],` + refusal + `}`,
+			sse(`{"type":"message_start","message":{"content":[]}}`,
+				`{"type":"message_delta","delta":{`+refusal+`}}`,
+				`{"type":"message_stop"}`),
+			"reasoning_extraction", "",
+		},
+		{"prompt", "google", prompt, sse(prompt), "HARM_CATEGORY_HARASSMENT", ""},
+		{
+			"candidate", "google", `{"candidates":[{"finishReason":"PROHIBITED_CONTENT",` + parts + `}]}`,
+			sse(`{"candidates":[{`+parts+`}]}`,
+				`{"candidates":[{"finishReason":"PROHIBITED_CONTENT"}]}`,
+				`{"usageMetadata":{"totalTokenCount":12}}`),
+			"PROHIBITED_CONTENT", "partial",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, stream := range []bool{false, true} {
+				body := tc.body
+				if stream {
+					body = tc.stream
+				}
+				cfg := RequestOptions{Provider: tc.provider, Model: "test", StreamChat: stream}
+				raw := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
+				res, err := HandleResponseWithOptions(t.Context(), cfg, raw, &MockLogger{}, nil,
+					ResponseParseOptions{Output: &recordingResponseOutput{}})
+				if err != nil {
+					t.Errorf("stream=%t: %v", stream, err)
+					continue
+				}
+				err = ValidateResponse(cfg, res)
+				if err == nil || !strings.Contains(err.Error(), tc.category) || strings.Contains(err.Error(), "not for display") {
+					t.Errorf("stream=%t: unexpected diagnostic %v", stream, err)
+				}
+				if res.Text != tc.text || len(res.ToolCalls) != 0 || len(res.Blocks) > 1 {
+					t.Errorf("stream=%t: %+v, %v", stream, res, err)
+				}
 			}
 		})
 	}

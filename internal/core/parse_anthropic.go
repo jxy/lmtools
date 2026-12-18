@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+type anthropicStopDetails struct {
+	Category string `json:"category"`
+}
+
 func anthropicIncompleteReason(reason string) string {
 	switch reason {
 	case "max_tokens":
@@ -23,9 +27,10 @@ func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 	}
 
 	var resp struct {
-		StopReason string            `json:"stop_reason"`
-		Content    []json.RawMessage `json:"content"`
-		Error      *struct {
+		StopReason  string               `json:"stop_reason"`
+		StopDetails anthropicStopDetails `json:"stop_details"`
+		Content     []json.RawMessage    `json:"content"`
+		Error       *struct {
 			Type    string `json:"type"`
 			Message string `json:"message"`
 		} `json:"error"`
@@ -96,5 +101,8 @@ func parseAnthropicResponse(data []byte, isEmbed bool) (Response, error) {
 		}
 	}
 
-	return Response{Text: text.String(), ToolCalls: toolCalls, Blocks: blocks, IncompleteReason: incomplete}, nil
+	return Response{
+		Text: text.String(), ToolCalls: toolCalls, Blocks: blocks,
+		IncompleteReason: incomplete, RefusalCategory: resp.StopDetails.Category,
+	}, nil
 }

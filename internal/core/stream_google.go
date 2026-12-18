@@ -23,7 +23,7 @@ func handleGoogleStreamWithTools(ctx context.Context, body io.ReadCloser, logFil
 		Blocks:           blocks,
 		ThoughtSignature: state.lastTextThoughtSignature,
 		Usage:            state.Usage(),
-	}, err
+	}.withGoogleBlock(state.refusalCategory), err
 }
 
 func responseBlocksFromParts(text string, toolCalls []ToolCall, thoughtSignature string) []Block {

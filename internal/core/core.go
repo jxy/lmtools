@@ -196,6 +196,8 @@ type Response struct {
 	// response, such as max_output_tokens or content_filter. Partial content
 	// remains available for presentation and persistence.
 	IncompleteReason string
+	// RefusalCategory is the optional provider label for a blocked response.
+	RefusalCategory string
 	// CompletionError explains an invalid stream whose partial content is retained.
 	CompletionError error
 	// Usage carries the provider's token counts, when reported. The CLI

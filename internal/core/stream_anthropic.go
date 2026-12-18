@@ -15,5 +15,8 @@ func handleAnthropicStreamWithTools(ctx context.Context, body io.ReadCloser, log
 	if len(blocks) == 0 {
 		blocks = responseBlocksFromParts(text, toolCalls, "")
 	}
-	return Response{Text: text, ToolCalls: toolCalls, Blocks: blocks, Usage: state.Usage(), IncompleteReason: state.IncompleteReason(), Model: state.model}, err
+	return Response{
+		Text: text, ToolCalls: toolCalls, Blocks: blocks, Usage: state.Usage(), Model: state.model,
+		IncompleteReason: state.IncompleteReason(), RefusalCategory: state.stopDetails.Category,
+	}, err
 }

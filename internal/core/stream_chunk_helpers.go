@@ -262,6 +262,7 @@ type ParsedGoogleFunctionCall struct {
 
 // ParsedGoogleStreamChunk is the normalized shape of a Google stream chunk.
 type ParsedGoogleStreamChunk struct {
+	RefusalCategory          string
 	Usage                    ParsedStreamUsage
 	FinishReason             string
 	TextParts                []string
@@ -277,9 +278,10 @@ func ParseGoogleStreamChunk(data []byte) (ParsedGoogleStreamChunk, error) {
 			CandidatesTokenCount *int `json:"candidatesTokenCount"`
 			TotalTokenCount      *int `json:"totalTokenCount"`
 		} `json:"usageMetadata"`
-		Candidates []struct {
-			FinishReason string `json:"finishReason"`
-			Content      struct {
+		PromptFeedback googleFeedback `json:"promptFeedback"`
+		Candidates     []struct {
+			googleFeedback
+			Content struct {
 				Parts []struct {
 					Text             string `json:"text"`
 					ThoughtSignature string `json:"thoughtSignature"`
@@ -303,12 +305,14 @@ func ParseGoogleStreamChunk(data []byte) (ParsedGoogleStreamChunk, error) {
 			TotalTokens:  raw.UsageMetadata.TotalTokenCount,
 		},
 	}
-	if len(raw.Candidates) == 0 {
+	parsed.RefusalCategory = raw.PromptFeedback.blockCategory()
+	if len(raw.Candidates) == 0 || parsed.RefusalCategory != "" {
 		return parsed, nil
 	}
 
 	candidate := raw.Candidates[0]
 	parsed.FinishReason = candidate.FinishReason
+	parsed.RefusalCategory = candidate.blockCategory()
 	if len(candidate.Content.Parts) == 0 {
 		return parsed, nil
 	}
