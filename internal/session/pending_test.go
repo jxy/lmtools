@@ -227,8 +227,12 @@ func TestResolvePendingRunsACallOnceAcrossBranches(t *testing.T) {
 	if resolution := resolveForTest(t, ctx, first, cfg, core.NewTestNotifier(), core.NewTestApprover(true)); !resolution.Committed {
 		t.Fatalf("resolution %+v", resolution)
 	}
+	// A saved outcome is history. Replaying it requires no new local access.
+	if _, err := s.Prepare(ctx, second.Ref(), Change{}, Turn{}, plainOpts(), PendingToolPreview); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{}
-	if resolution := resolveForTest(t, ctx, &second, cfg, notifier, core.NewTestApprover(true)); !resolution.Committed {
+	if resolution := resolveForTest(t, ctx, &second, plainOpts(), notifier, core.NewTestApprover(false)); !resolution.Committed {
 		t.Fatalf("resolution %+v", resolution)
 	}
 	if !notifier.has("already ran") {

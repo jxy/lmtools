@@ -129,16 +129,19 @@ func (s *Store) prepare(start Ref, identity string, h History, change Change, tu
 		return p, nil
 	}
 
-	if calls, _ := pendingCalls(h); len(calls) > 0 && mode != PendingToolSkip {
-		if !opts.ToolEnabled {
-			return nil, errPendingTools
-		}
+	if calls, holder := pendingCalls(h); len(calls) > 0 && mode != PendingToolSkip {
 		if mode == PendingToolExecute {
 			return nil, fmt.Errorf("%d pending tool call(s) must be resolved before the request is prepared", len(calls))
 		}
 		results := placeholderToolResults(calls)
 		names := make(map[string]string, len(calls))
+		madeFor := SettingsAt(h.Messages[:holder+1]).Notebook
+		tools := core.AdvertisedTools(opts)
+		journal := openJournal(s)
 		for _, call := range calls {
+			if err := checkPendingTool(call, tools, madeFor, settings.Notebook); err != nil && !journal.hasOutcome(call.InvocationID) {
+				return nil, err
+			}
 			names[call.ID] = call.Name
 		}
 		p.Messages = append(p.Messages, core.TypedMessage{

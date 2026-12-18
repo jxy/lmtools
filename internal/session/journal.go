@@ -269,6 +269,12 @@ const (
 	invocationKnown
 )
 
+// A read-only preview needs only the presence of the atomically published
+// outcome. It never claims an invocation or exposes the result.
+func (j *invocationJournal) hasOutcome(key string) bool {
+	return key != "" && exists(filepath.Join(j.entryDir(key), journalOutcomeName))
+}
+
 // state reads an invocation's records. The caller holds its lock.
 func (j *invocationJournal) state(key string) (invocationState, core.ToolResult, error) {
 	dir := j.entryDir(key)

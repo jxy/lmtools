@@ -72,14 +72,13 @@ type Config struct {
 	Version    bool // print version information and exit
 
 	// Tool support
-	EnableTool            bool // -tool grants the built-in tools for this run
-	implicitNotebookTools bool
-	ToolTimeout           time.Duration // timeout for tool execution
-	ToolWhitelist         string        // JSON command rules that run without prompting
-	ToolBlacklist         string        // JSON command rules that are always denied
-	ToolAutoApprove       bool          // run unless denied by blacklist or restrictive whitelist
-	ToolNonInteractive    bool          // never prompt; deny commands not approved by policy
-	ToolMaxOutputBytes    int           // maximum output size per tool execution (default: 1MB)
+	EnableTool         bool          // -tool grants the built-in tools for this run
+	ToolTimeout        time.Duration // timeout for tool execution
+	ToolWhitelist      string        // JSON command rules that run without prompting
+	ToolBlacklist      string        // JSON command rules that are always denied
+	ToolAutoApprove    bool          // run unless denied by blacklist or restrictive whitelist
+	ToolNonInteractive bool          // never prompt; deny commands not approved by policy
+	ToolMaxOutputBytes int           // maximum output size per tool execution (default: 1MB)
 
 	// MCP servers
 	MCPConfigPaths []string           // -mcp-config files in command-line order
@@ -328,17 +327,16 @@ func (c Config) RequestOptions() core.RequestOptions {
 		OpenAIResponses:  c.OpenAIResponses,
 		AnthropicBearer:  c.AnthropicBearer,
 		ToolEnabled:      c.toolsEnabled(), PromptCache: c.PromptCache, Continuing: c.REPL || c.Start.Session != "",
-		ImplicitNotebookTools: c.implicitNotebookTools,
-		ToolTimeout:           c.ToolTimeout,
-		ToolWhitelist:         c.ToolWhitelist,
-		ToolBlacklist:         c.ToolBlacklist,
-		ToolAutoApprove:       c.ToolAutoApprove,
-		ToolNonInteractive:    c.ToolNonInteractive,
-		MaxToolRounds:         c.MaxToolRounds,
-		MaxToolParallel:       c.MaxToolParallel,
-		ToolMaxOutputBytes:    c.ToolMaxOutputBytes,
-		Images:                append([]core.ImageBlock(nil), c.Images...),
-		ExcludedTools:         append([]string(nil), c.ExcludedTools...),
+		ToolTimeout:        c.ToolTimeout,
+		ToolWhitelist:      c.ToolWhitelist,
+		ToolBlacklist:      c.ToolBlacklist,
+		ToolAutoApprove:    c.ToolAutoApprove,
+		ToolNonInteractive: c.ToolNonInteractive,
+		MaxToolRounds:      c.MaxToolRounds,
+		MaxToolParallel:    c.MaxToolParallel,
+		ToolMaxOutputBytes: c.ToolMaxOutputBytes,
+		Images:             append([]core.ImageBlock(nil), c.Images...),
+		ExcludedTools:      append([]string(nil), c.ExcludedTools...),
 	}
 	return UseSystemPrompt(opts, c.Settings)
 }

@@ -1014,3 +1014,42 @@ func TestMatrixRoundLimitRecovery(t *testing.T) {
 		})
 	}
 }
+
+// Missing one capability must leave the entire batch available for a retry.
+func TestResumeIncompleteToolSelection(t *testing.T) {
+	m := newMatrix(t)
+	book := t.TempDir()
+	cfg := writeMCPConfigFile(t, "team.docs", echoScenario(), nil)
+	alias := writeMCPConfigFile(t, "team_docs", echoScenario(), nil)
+	settings := session.Settings{Notebook: book, Policy: "full"}
+	sess := newTestSession(t, m.store, session.Entry{Role: core.RoleSystem, Settings: &settings}, textEntry(core.RoleUser, "call both"))
+	marker := filepath.Join(t.TempDir(), "ran")
+	saveToolCalls(t, sess, "", claimedCalls(t, m.store, []core.ToolCall{
+		{ID: "cmd", Name: "universal_command", Args: json.RawMessage(fmt.Sprintf(`{"command":["touch",%q]}`, marker))},
+		{ID: "echo", Name: "mcp__team_docs__echo", MCPServer: "team.docs", MCPTool: "echo", Args: json.RawMessage(`{"text":"hello"}`)},
+	}))
+	at := sess.Ref()
+	for _, flags := range [][]string{
+		{"-tool"},
+		{"-tool", "-mcp-config", alias}, // Same wire name, different server.
+		{"-mcp-config", cfg},
+		{"-mcp-config", cfg, "-tool", "-tool-exclude", "universal_command", "-repl"},
+		{"-mcp-config", cfg, "-print-curl"},
+	} {
+		_, stderr, err := m.run("", append([]string{"-resume", at.String(), "-tool-auto-approve"}, flags...)...)
+		if err == nil || !strings.Contains(stderr, "pending tool") || m.requests() != 0 || len(m.children(at, at.Message)) != 0 {
+			t.Errorf("flags %v consumed the batch: %v, %s", flags, err, stderr)
+		}
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("command ran before the full selection was restored: %v", err)
+	}
+	m.ok("", "-resume", at.String(), "-tool", "-mcp-config", cfg, "-tool-auto-approve")
+	if _, err := os.Stat(marker); err != nil || !strings.Contains(m.last(), "hello from mcp") {
+		t.Fatalf("failed to recover both calls: %v", err)
+	}
+
+	// A second branch can use the saved results with only its notebook.
+	m.ok("", "-resume", at.String())
+	requireContains(t, m.last(), "hello from mcp")
+}

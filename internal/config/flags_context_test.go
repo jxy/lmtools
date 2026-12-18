@@ -43,7 +43,7 @@ func TestNotebookDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.RequestOptions().ToolEnabled || !cfg.RequestOptions().ImplicitNotebookTools || !slices.Contains(cfg.ExcludedTools, "universal_command") || len(cfg.MCPServers) != 2 {
+	if !cfg.RequestOptions().ToolEnabled || !slices.Contains(cfg.ExcludedTools, "universal_command") || len(cfg.MCPServers) != 2 {
 		t.Fatal(cfg.ExcludedTools, cfg.MCPServers)
 	}
 	if b := cfg.Context; b.Policy != "handoff" || !b.NotebookDefault || !b.Early || b.Notebook != book || !strings.Contains(b.Initial, "empty") {
@@ -79,8 +79,11 @@ func TestResumeTakesTheSettingsAtItsStart(t *testing.T) {
 		if b.Notebook != book || b.Initial != "snapshot-at-start" || b.Trigger != 4000 || b.WindowCap != 16384 || !b.Early {
 			t.Fatalf("%s: binding %+v", ref, b)
 		}
-		if _, changed := cfg.Settings.Apply(cfg.Change); len(changed) != 0 || !cfg.RequestOptions().ImplicitNotebookTools {
+		if _, changed := cfg.Settings.Apply(cfg.Change); len(changed) != 0 {
 			t.Fatalf("%s: the run changes %v", ref, changed)
+		}
+		if !slices.Equal(cfg.ExcludedTools, core.BuiltinToolNames) || serverNames(cfg) != "history,notebook" {
+			t.Fatalf("%s: inherited tools %v, excluded %v", ref, serverNames(cfg), cfg.ExcludedTools)
 		}
 	}
 	for _, ref := range []string{number + "/00ff", "00ff"} {
@@ -114,7 +117,7 @@ func TestSettingsFlagsSetAndClear(t *testing.T) {
 		}
 		return cfg
 	}
-	if cfg := parse("-notebook", ""); cfg.Settings.Notebook != "" || cfg.Settings.View != "" || cfg.Context.Notebook != "" || cfg.Context.Initial != "" || cfg.Context.Policy != "handoff" || cfg.RequestOptions().ImplicitNotebookTools {
+	if cfg := parse("-notebook", ""); cfg.Settings.Notebook != "" || cfg.Settings.View != "" || cfg.Context.Notebook != "" || cfg.Context.Initial != "" || cfg.Context.Policy != "handoff" || cfg.RequestOptions().ToolEnabled {
 		t.Fatalf("detached: settings %+v, binding %+v", cfg.Settings, cfg.Context)
 	}
 	if cfg := parse("-context-window", "0", "-context-policy", "full"); cfg.Settings.Window != 0 || cfg.Context.WindowCap != 0 || cfg.Settings.Trigger != 0 || cfg.Context.Early {
@@ -167,7 +170,7 @@ func TestNotebookToolNamesAreReserved(t *testing.T) {
 	base := []string{"-argo-user", "fixture", "-sessions-dir", dir, "-notebook", book}
 	for _, flags := range [][]string{{"-tool"}, {"-tool-include", "history"}} {
 		c, err := ParseFlags(append(slices.Clone(base), flags...))
-		if err != nil || c.RequestOptions().ImplicitNotebookTools {
+		if err != nil || !c.RequestOptions().ToolEnabled {
 			t.Fatal(flags, err)
 		}
 	}

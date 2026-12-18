@@ -86,14 +86,27 @@ func validateDeveloperHistory(cfg core.RequestOptions, h History) error {
 	return nil
 }
 
-// notebookTools names the MCP server that holds the notebook tools.
-const notebookTools = "notebook"
-
-var errPendingTools = stdErrors.New("pending tool calls require -tool for local tools or -mcp-config for external servers")
+// A resumed call needs the same tool, even if another server happens to
+// advertise the same wire name. Completed calls only need their journal result.
+func checkPendingTool(call core.ToolCall, tools []core.ToolDefinition, madeFor, notebook string) error {
+	if call.MCPServer == "notebook" && madeFor != notebook {
+		return fmt.Errorf("pending tool call %s was made for the notebook %q; resume with -notebook %q to run it", describePendingCall(call), madeFor, madeFor)
+	}
+	if slices.ContainsFunc(tools, func(t core.ToolDefinition) bool {
+		return t.Name == call.Name && t.MCPServer == call.MCPServer && t.MCPTool == call.MCPTool
+	}) {
+		return nil
+	}
+	if slices.Contains(core.BuiltinToolNames, call.Name) {
+		return fmt.Errorf("pending tool calls require -tool and a selection that includes %q", call.Name)
+	}
+	return fmt.Errorf("pending tool call %q is unavailable. Check -mcp-config, -notebook and the tool filters", describePendingCall(call))
+}
 
 // ResolvePending resolves the tool calls pending at the head. It is a step
-// of its own, run before a request is prepared, so that retrying a provider
-// request never runs a tool. setup runs once the pending calls are known.
+// of its own before request preparation, so retrying a provider request
+// never runs a tool. Check the whole unfinished batch before setup or
+// execution so a missing tool leaves the calls available for retry.
 //
 // It takes ownership of every pending call first, waiting, cancellably,
 // while another live run owns one, and then reads what the journal knows:
@@ -130,40 +143,12 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 	}
 	resolution.Found = true
 	madeFor := SettingsAt(h.Messages[:holder+1]).Notebook
-	if !cfg.ToolEnabled {
-		// A notebook call under another notebook, none included, names the
-		// notebook it was made for, which a run with tools would need too.
-		for _, call := range calls {
-			if call.MCPServer == notebookTools && madeFor != cfg.Context.Notebook {
-				return resolution, notebookCallError(call, madeFor)
-			}
-		}
-		return resolution, lmerrors.WrapError("execute pending tools", errPendingTools)
-	}
-	if cfg.ImplicitNotebookTools {
-		tools := core.AdvertisedTools(cfg)
-		for _, call := range calls {
-			if !slices.ContainsFunc(tools, func(t core.ToolDefinition) bool {
-				return t.Name == call.Name && (call.MCPServer == "" || call.MCPServer == t.MCPServer) && (call.MCPTool == "" || call.MCPTool == t.MCPTool)
-			}) {
-				return resolution, fmt.Errorf("%s: %w", call.Name, errPendingTools)
-			}
-		}
-	}
-	for _, call := range calls {
+	keys := make([]string, len(calls))
+	for i, call := range calls {
 		if call.InvocationID == "" {
 			return resolution, fmt.Errorf("pending tool call %s has no invocation identity", describePendingCall(call))
 		}
-	}
-	if setup != nil {
-		if err := setup(calls); err != nil {
-			return resolution, err
-		}
-	}
-	work := append([]core.ToolCall(nil), calls...)
-	keys := make([]string, len(work))
-	for i := range work {
-		keys[i] = work[i].InvocationID
+		keys[i] = call.InvocationID
 	}
 	journal := openJournal(s.Store)
 	claim, err := journal.acquire(ctx, keys, func(owner journalEntry, known bool) {
@@ -174,9 +159,11 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 	}
 	defer claim.Release()
 
-	results := make([]core.ToolResult, len(work))
-	states := make([]invocationState, len(work))
-	for i, call := range work {
+	results := make([]core.ToolResult, len(calls))
+	states := make([]invocationState, len(calls))
+	tools := core.AdvertisedTools(cfg)
+	var unfinished []core.ToolCall
+	for i, call := range calls {
 		state, outcome, err := journal.state(call.InvocationID)
 		if err != nil {
 			return resolution, err
@@ -186,8 +173,14 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 			results[i] = outcome
 			continue
 		}
-		if call.MCPServer == notebookTools && madeFor != cfg.Context.Notebook {
-			return resolution, notebookCallError(call, madeFor)
+		if err := checkPendingTool(call, tools, madeFor, cfg.Context.Notebook); err != nil {
+			return resolution, err
+		}
+		unfinished = append(unfinished, call)
+	}
+	if setup != nil && len(unfinished) > 0 {
+		if err := setup(unfinished); err != nil {
+			return resolution, err
 		}
 	}
 
@@ -195,7 +188,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 	// recordErrs are journal writes that failed. They do not stop the
 	// results from being saved, and are reported once the save was tried.
 	var recordErrs []error
-	for i, call := range work {
+	for i, call := range calls {
 		state := states[i]
 		switch {
 		case state == invocationKnown:
@@ -236,7 +229,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 		executor.SetRecorder(claim)
 		runCalls := make([]core.ToolCall, len(toRun))
 		for j, i := range toRun {
-			runCalls[j] = work[i]
+			runCalls[j] = calls[i]
 		}
 		runResults := executor.ExecuteParallel(ctx, runCalls, ui)
 		for j, i := range toRun {
@@ -249,7 +242,7 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 
 	persistCtx, cancel := core.PersistenceContext(ctx)
 	defer cancel()
-	_, saveErr := s.SaveToolResults(persistCtx, results, core.BuildTruncationNotes(results, work))
+	_, saveErr := s.SaveToolResults(persistCtx, results, core.BuildTruncationNotes(results, calls))
 	if saveErr == nil {
 		resolution.Committed = true
 		resolution.ResultsAwaitReply = true
@@ -269,12 +262,6 @@ func (s *Session) ResolvePending(ctx context.Context, cfg core.RequestOptions, l
 // anyone was asked. Only a person can answer: with no approver, with
 // -tool-non-interactive, or with no reviewed tool UI to show the call on,
 // nobody is asked and the answer is no.
-// notebookCallError refuses a pending notebook call under another notebook
-// than the one it was made for.
-func notebookCallError(call core.ToolCall, madeFor string) error {
-	return fmt.Errorf("pending tool call %s was made for the notebook %q; resume with -notebook %q to run it", describePendingCall(call), madeFor, madeFor)
-}
-
 func askRerun(ctx context.Context, cfg core.RequestOptions, approver core.Approver, ui core.ToolUI, call core.ToolCall, reason string) (asked bool, approval core.Approval, err error) {
 	if approver == nil || cfg.ToolNonInteractive || ui == nil {
 		return false, core.Approval{}, nil
