@@ -307,7 +307,7 @@ func run(notifier core.Notifier) error {
 		defer endStartup()
 	} else {
 		var cancel context.CancelFunc
-		ctx, cancel = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, cancel = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 		defer cancel()
 	}
 	opts := cfg.RequestOptions()
