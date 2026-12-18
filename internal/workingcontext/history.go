@@ -325,11 +325,14 @@ func phaseRequest(messages []core.TypedMessage) bool {
 	return false
 }
 
+var historyKinds = []string{"", "user", "assistant", "call", "result", "tool"}
+
 var historyDefs = func() []mcp.Tool {
+	kind := map[string]any{"type": "string", "enum": historyKinds}
 	s := map[string]string{"type": "string"}
 	n := map[string]string{"type": "integer"}
 	return []mcp.Tool{
-		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Narrow by kind or tool. An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": s, "tool": s, "scope": s, "offset": n, "limit": n}, "query"),
+		mcp.ObjectTool("search", "Find a literal string on this branch across all prior windows. By default skip the current user question and history-tool traffic. Use scope all to include the current question, archived for the compacted prefix. Filter by tool name or kind (call for arguments, result for output). An exhausted exact match search is definitive for the reported scope.", map[string]any{"query": s, "kind": kind, "tool": s, "scope": s, "offset": n, "limit": n}, "query"),
 		mcp.ObjectTool("read", "Read original text at a source ref and byte offset, at most 4096 bytes per call. Use the offset from search. A result gives the text's length in bytes and, unless it reaches the end, the next offset.", map[string]any{"ref": s, "offset": n, "limit": n}, "ref"),
 		mcp.ObjectTool("request_compaction", "Request a handoff after this tool batch. The result gives the decision, estimated progress and minimum in tokens.", map[string]any{}),
 	}
@@ -387,6 +390,9 @@ func (h *historyView) search(ctx context.Context, p query) (hits, error) {
 	if strings.TrimSpace(p.Query) == "" || len(p.Query) > 512 || p.Offset < 0 || p.Limit < 0 {
 		return result, fmt.Errorf("supply a literal query of 1–512 bytes and nonnegative pagination")
 	}
+	if !slices.Contains(historyKinds, p.Kind) {
+		return result, fmt.Errorf("unknown kind %q, use %s or omit kind", p.Kind, strings.Join(historyKinds[1:], ", "))
+	}
 	if p.Scope != "" && p.Scope != "all" && p.Scope != "archived" {
 		return result, fmt.Errorf("scope must be all or archived")
 	}
@@ -429,7 +435,13 @@ func (h *historyView) search(ctx context.Context, p query) (hits, error) {
 				r.At = ref.At.UTC().Format(time.RFC3339Nano)
 			}
 			visibleBlocks++
-			if p.Kind != "" && r.Kind != p.Kind || p.Tool != "" && !strings.EqualFold(r.Tool, p.Tool) && !strings.HasSuffix(r.Tool, "__"+p.Tool) {
+			// The tool role can carry plain text. Structured outputs
+			// are result blocks even when the enclosing role is user.
+			toolOutput := p.Kind == "tool" && r.Kind == "result"
+			if p.Kind != "" && r.Kind != p.Kind && !toolOutput {
+				continue
+			}
+			if p.Tool != "" && !strings.EqualFold(r.Tool, p.Tool) && !strings.HasSuffix(r.Tool, "__"+p.Tool) {
 				continue
 			}
 			at := 0

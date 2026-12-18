@@ -270,6 +270,37 @@ func TestSavedAudioUsesDurationOrMediaEstimate(t *testing.T) {
 	}
 }
 
+func TestHistoryToolOutputKinds(t *testing.T) {
+	messages := []core.TypedMessage{
+		core.NewTextMessage("user", "QA incident"),
+		{Role: "assistant", Blocks: []core.Block{core.ToolUseBlock{ID: "id", Name: "cat", Input: json.RawMessage(`{"arg":"QA incident"}`)}}},
+		{Role: "user", Blocks: []core.Block{core.ToolResultBlock{ToolUseID: "id", Name: "cat", Content: "QA incident"}}},
+		core.NewTextMessage("tool", "QA incident"),
+	}
+	refs := MemoryRefs(messages)
+	h := &History{}
+	h.Bind(messages, refs, 3, MemoryTranscript(refs))
+	for _, tc := range []struct{ kind, tool, want string }{
+		{"tool", "", "result tool"},
+		{"tool", "cat", "result"},
+		{"result", "", "result"},
+		{"call", "", "call"},
+		{"", "", "user call result tool"},
+	} {
+		got, err := h.search(t.Context(), query{Query: "QA incident", Scope: "all", Kind: tc.kind, Tool: tc.tool})
+		var kinds []string
+		for _, hit := range got.Hits {
+			kinds = append(kinds, hit.Kind)
+		}
+		if err != nil || strings.Join(kinds, " ") != tc.want {
+			t.Errorf("kind %q tool %q got %v, %v", tc.kind, tc.tool, kinds, err)
+		}
+	}
+	if _, err := h.search(t.Context(), query{Query: "QA incident", Kind: "output"}); err == nil {
+		t.Fatal("unknown kind returned a definitive empty page")
+	}
+}
+
 func TestHistoryDoesNotEchoPendingQuestionOrRevealPrivateBlocks(t *testing.T) {
 	h := &History{}
 	msgs := []core.TypedMessage{
