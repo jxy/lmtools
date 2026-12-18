@@ -170,17 +170,7 @@ func ConvertOpenAIToAnthropicWithToolNameRegistry(resp *OpenAIResponse, original
 
 	anthResp.Content = content
 
-	// Map finish reason
-	switch choice.FinishReason {
-	case "stop":
-		anthResp.StopReason = "end_turn"
-	case "length":
-		anthResp.StopReason = "max_tokens"
-	case "tool_calls":
-		anthResp.StopReason = "tool_use"
-	default:
-		anthResp.StopReason = choice.FinishReason
-	}
+	anthResp.StopReason = MapOpenAIFinishReasonToStopReason(choice.FinishReason)
 
 	return anthResp
 }

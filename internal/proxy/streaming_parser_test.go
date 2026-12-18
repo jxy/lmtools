@@ -118,6 +118,7 @@ func TestAnthropicStopReasonAggregation(t *testing.T) {
 		{current: "", next: "end_turn", want: "end_turn"},
 		{current: "max_tokens", next: "end_turn", want: "max_tokens"},
 		{current: "end_turn", next: "content_filter", want: "content_filter"},
+		{current: "tool_use", next: "refusal", want: "refusal"},
 		{current: "tool_use", next: "end_turn", want: "tool_use"},
 		{current: "unknown", next: "end_turn", want: "unknown"},
 	}

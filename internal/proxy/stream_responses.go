@@ -526,23 +526,17 @@ func (w *responsesStreamWriter) setParsedUsage(usage core.ParsedStreamUsage) {
 
 func (w *responsesStreamWriter) Finish(finishReason string) (*OpenAIResponsesResponse, error) {
 	status := "completed"
-	itemStatus := "completed"
-	if finishReason == "length" || finishReason == "max_tokens" || finishReason == "content_filter" {
+	w.incompleteReason = responsesIncompleteReason(finishReason)
+	if w.incompleteReason != "" {
 		status = "incomplete"
-		itemStatus = "incomplete"
-		if finishReason == "content_filter" {
-			w.incompleteReason = "content_filter"
-		} else {
-			w.incompleteReason = "max_output_tokens"
-		}
 	}
-	if err := w.closeMessageItem(itemStatus); err != nil {
+	if err := w.closeMessageItem(status); err != nil {
 		return nil, err
 	}
-	if err := w.closeToolItems(itemStatus); err != nil {
+	if err := w.closeToolItems(status); err != nil {
 		return nil, err
 	}
-	if err := w.closeReasoningItems(itemStatus); err != nil {
+	if err := w.closeReasoningItems(status); err != nil {
 		return nil, err
 	}
 	resp := w.currentResponse(status)
@@ -812,7 +806,7 @@ func (s *Server) convertAnthropicStreamToResponses(ctx context.Context, body io.
 	}
 	var usage *AnthropicUsage
 	customToolBlocks := make(map[int]*pendingCustomToolBlock)
-	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
+	if err := consumeMessagesStream(body, func(currentEvent string, data json.RawMessage) error {
 		warnAnthropicStreamEventFields(ctx, currentEvent, data, false)
 		switch currentEvent {
 		case EventMessageStart:

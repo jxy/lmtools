@@ -897,12 +897,10 @@ func ConvertAnthropicResponseToOpenAIResponsesWithToolNameRegistry(resp *Anthrop
 		return &OpenAIResponsesResponse{Object: "response", Model: originalModel, Status: "completed"}
 	}
 	status := "completed"
-	itemStatus := "completed"
-	var incompleteDetails interface{}
-	if resp.StopReason == "max_tokens" {
+	var incompleteDetails any
+	if reason := responsesIncompleteReason(MapStopReasonToOpenAIFinishReason(resp.StopReason)); reason != "" {
 		status = "incomplete"
-		itemStatus = "incomplete"
-		incompleteDetails = map[string]interface{}{"reason": "max_output_tokens"}
+		incompleteDetails = map[string]any{"reason": reason}
 	}
 	output := make([]OpenAIResponsesOutputItem, 0, len(resp.Content))
 	for _, block := range resp.Content {
@@ -911,7 +909,7 @@ func ConvertAnthropicResponseToOpenAIResponsesWithToolNameRegistry(resp *Anthrop
 			output = append(output, OpenAIResponsesOutputItem{
 				ID:               generateUUID("rs_"),
 				Type:             "reasoning",
-				Status:           "completed",
+				Status:           status,
 				Summary:          anthropicThinkingToResponsesSummary(block),
 				EncryptedContent: chatReasoningMarker(block),
 			})
@@ -922,7 +920,7 @@ func ConvertAnthropicResponseToOpenAIResponsesWithToolNameRegistry(resp *Anthrop
 			output = append(output, OpenAIResponsesOutputItem{
 				ID:     generateUUID("msg_"),
 				Type:   "message",
-				Status: itemStatus,
+				Status: status,
 				Role:   core.RoleAssistant,
 				Content: []OpenAIResponsesContentPart{{
 					Type: "output_text",
@@ -943,7 +941,7 @@ func ConvertAnthropicResponseToOpenAIResponsesWithToolNameRegistry(resp *Anthrop
 				output = append(output, OpenAIResponsesOutputItem{
 					ID:        block.ID,
 					Type:      "custom_tool_call",
-					Status:    "completed",
+					Status:    status,
 					CallID:    block.ID,
 					Namespace: namespace,
 					Name:      outputName,
@@ -960,7 +958,7 @@ func ConvertAnthropicResponseToOpenAIResponsesWithToolNameRegistry(resp *Anthrop
 			output = append(output, OpenAIResponsesOutputItem{
 				ID:        block.ID,
 				Type:      "function_call",
-				Status:    "completed",
+				Status:    status,
 				CallID:    block.ID,
 				Namespace: namespace,
 				Name:      outputName,

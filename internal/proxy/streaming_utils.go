@@ -9,8 +9,10 @@ func MapStopReasonToOpenAIFinishReason(stopReason string) string {
 	switch stopReason {
 	case "end_turn":
 		return "stop"
-	case "max_tokens":
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
+	case "refusal":
+		return "content_filter"
 	case "tool_use":
 		return "tool_calls"
 	default:
@@ -25,11 +27,24 @@ func MapOpenAIFinishReasonToStopReason(finishReason string) string {
 		return "end_turn"
 	case "length":
 		return "max_tokens"
+	case "content_filter":
+		return "refusal"
 	case "tool_calls":
 		return "tool_use"
 	default:
 		return finishReason
 	}
+}
+
+// Converted Responses use the same terminal state for JSON and SSE.
+func responsesIncompleteReason(finish string) string {
+	switch finish {
+	case "length", "max_tokens":
+		return "max_output_tokens"
+	case "content_filter":
+		return "content_filter"
+	}
+	return ""
 }
 
 // combineOpenAIFinishReason keeps the most severe finish reason seen across choices.
@@ -75,7 +90,7 @@ func anthropicStopReasonPriority(reason string) int {
 		return 2
 	case "max_tokens":
 		return 3
-	case "content_filter":
+	case "refusal", "content_filter":
 		return 4
 	default:
 		return 2

@@ -296,10 +296,10 @@ func (s *Server) streamFromAnthropic(ctx context.Context, anthReq *AnthropicRequ
 	return s.parseAnthropicStream(resp.Body, handler)
 }
 
-// parseAnthropicStream parses Anthropic's SSE format
-func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHandler) error {
-	log := logger.From(handler.ctx)
-	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
+// Messages relays can send the event name in the JSON alone. All output
+// formats must see the same name, including the final refusal decision.
+func consumeMessagesStream(body io.Reader, onData func(string, json.RawMessage) error) error {
+	return consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
 		// The ALCF gateway sends a refusal as a Chat Completions chunk, also on
 		// its Messages route; the handler turns the error into an error event.
 		if message, ok := core.ALCFGatewayRefusal(data); ok {
@@ -317,6 +317,14 @@ func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHa
 		if envelope.Type != "" && currentEvent != envelope.Type {
 			return fmt.Errorf("upstream Messages event name and type disagree")
 		}
+		return onData(currentEvent, data)
+	})
+}
+
+// parseAnthropicStream parses Anthropic's SSE format
+func (s *Server) parseAnthropicStream(body io.Reader, handler *AnthropicStreamHandler) error {
+	log := logger.From(handler.ctx)
+	if err := consumeMessagesStream(body, func(currentEvent string, data json.RawMessage) error {
 		recognized := warnAnthropicStreamEventFields(handler.ctx, currentEvent, data, true)
 		switch currentEvent {
 		case EventMessageStart:
@@ -607,7 +615,7 @@ func (s *Server) convertAnthropicStreamToOpenAI(ctx context.Context, body io.Rea
 	// Create converter
 	converter := NewOpenAIStreamConverter(writer, ctx)
 
-	if err := consumeSSEStream(body, func(currentEvent string, data json.RawMessage) error {
+	if err := consumeMessagesStream(body, func(currentEvent string, data json.RawMessage) error {
 		if !warnAnthropicStreamEventFields(ctx, currentEvent, data, false) {
 			logger.From(ctx).Warnf("Unknown Anthropic SSE event type %q ignored during OpenAI conversion: %s", currentEvent, string(data))
 		}
