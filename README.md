@@ -404,7 +404,7 @@ to run again. Without a terminal the model receives an unknown outcome.
 | `-context-policy POLICY` | Replay the `full` branch or use a prose `handoff` when a window fills. |
 | `-context-format prose` | Select the prose checkpoint format. |
 | `-context-window N` | Cap the context window in tokens. `0` clears the cap. |
-| `-context-trigger N` | Start compaction at this input size, from reported usage or the estimate. `0` restores the default of 70% of the window. |
+| `-context-trigger N` | Set the threshold for summarizing completed exchanges. `0` restores the default of 70% of the window. |
 | `-context-early-cuts=BOOL` | Allow a model to request a handoff after the current tool batch. Defaults on with a notebook in handoff mode. |
 
 #### Tools, requests, and logging
@@ -454,10 +454,10 @@ needs to run local commands. When starting a new session on the same project,
 pass the same directory to share its notes. When resuming, the branch already
 remembers its notebook.
 
-At a milestone, type `/handoff` to ask the model to update the notes for the
-next person. `/handoff versions` asks it to record how to reconstruct earlier
-project versions. Both are normal turns with tool approvals. For a standing
-instruction that must survive a long conversation, use `/pin TEXT`.
+If the notes are current, the next person can use them directly. Use
+`/handoff` to reconcile decisions and open work, or `/handoff versions` to
+record how to reconstruct earlier versions. Both are normal turns with
+tool approvals. Use `/pin TEXT` to keep a standing instruction on a branch.
 
 Other MCP clients can launch `notebook -root DIRECTORY` and communicate over
 stdio. For example, put this entry in the client's MCP configuration and

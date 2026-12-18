@@ -1,9 +1,8 @@
 # Context and project notebooks
 
-A notebook belongs to a directory and can be shared by sessions. A session
-keeps the conversation, including the original messages behind a summary.
-Use a notebook for decisions another session needs to find. Use a pin for an
-instruction that should appear verbatim in each new context window on a branch.
+Resume a session to continue a conversation with its original evidence.
+Start a new session with the same notebook directory to share project notes.
+A pin carries an exact instruction into each new context window on one branch.
 [Starting a notebook](../README.md#notebook) · [Resuming a branch](../README.md#sessions)
 
 ## Notes on disk
@@ -71,10 +70,20 @@ is nothing to compact and the request would otherwise exceed its budget.
 `lmc` reports that choice. Once sent, the catalog stays in the window.
 Under full replay a request that can no longer fit with it reports the size.
 
-`/handoff` asks for a notebook update a new operator can use, including
-outstanding work and evidence. `/handoff versions` asks for a baseline and
-the changes needed to reproduce supported versions. Each sends a normal
-user turn. For batch use, feed the corresponding prompt to `lmc`.
+## Passing work to another session
+
+Start with the existing notes. Ask what remains open and which sources
+support the answer. A list of correct values can still hide an outdated
+plan. When work is complete, update the earlier status or point it to the
+note that records completion. Keep superseded rules dated so readers can
+tell which rule applies to an older snapshot today.
+
+- Use `/handoff` to reconcile current decisions, evidence and unfinished work.
+- Use `/handoff versions` when readers need a baseline and the changes
+  required to reconstruct earlier versions.
+
+Each command sends a normal user turn and can make several tool calls.
+For batch use, feed the corresponding prompt to `lmc`.
 [Handoff prompt](../internal/prompts/notebook_handoff.txt) · [Version history prompt](../internal/prompts/notebook_versions.txt)
 
 ## Context windows
@@ -109,8 +118,7 @@ before sending another prompt.
 System and developer instructions, standing pins, and any unfinished exchange
 carry forward. `/show` displays the full transcript. To replay it in a new
 run, resume with `-context-policy full`. A manual cut leaves the automatic
-trigger settings in force. `/handoff` updates project notebook files for
-other sessions and returns to the current conversation.
+trigger settings in force.
 
 | Setting | What goes into the request |
 | --- | --- |
@@ -137,18 +145,23 @@ effective policy, trigger, and input ceiling.
 lmc -argo-user "$USER" -repl -context-policy handoff -context-window 32768
 ```
 
-By default a handoff is due at about 70% of the window. The input ceiling
-reserves one eighth for output, reasoning, and estimation error. Set
-`-context-trigger N` below that ceiling to change the trigger. Notebook
-handoff sessions also let the model request an earlier cut at a completed
-phase. A request uses the estimated progress since the previous cut,
-before any parallel calls in this batch. It takes at least a third of
-the trigger or 8,192 tokens, whichever is smaller. The receipt gives the
-decision and both counts. For an accepted request, `lmc` tries to summarize
-the history after the batch and continues the same task. If the writer fails
-and the original messages still fit, the model receives them with the tool results.
+Leave the default trigger in place unless you need an earlier handoff.
+Writing a summary takes model time. A lower trigger can increase the
+number of writer calls even when it reduces the input on later requests.
+
+Between turns, automatic compaction normally starts around 70% of the
+window. During a tool loop, `lmc` can keep the current exchange together
+up to the input ceiling. The ceiling reserves one eighth of the window for
+output, reasoning and estimation error. Set `-context-trigger N` below it
+to change the threshold between turns.
+
+In notebook handoff mode the model can request a cut after a tool batch.
+Before the batch, progress since the last cut must reach one third of the
+trigger or 8,192 tokens, whichever is smaller. On acceptance, `lmc` tries
+to write a summary and continues the task. If the writer fails while the
+original messages still fit, the model continues with those messages.
 A declined request expires with the batch. `-context-early-cuts=false`
-uses the size trigger alone.
+disables these requests.
 
 A saved reply records the input tokens the provider reported for its
 request. While the next request starts with the same messages, `lmc` sizes
@@ -157,10 +170,11 @@ checkpoint note says "measured input". After a cut, a new pin, or a change
 of model, tools, or system prompt, it uses the estimate until the next
 reply. A run with `-no-session` always uses the estimate.
 
-The estimator counts about two bytes per token, so it errs on the large
-side. It accounts for instructions, tools, and retained reasoning.
-It budgets 2048 tokens per image, including images returned by tools, and
-32 tokens per second of recorded audio (2048 if the duration is unknown).
+The estimator uses about two bytes per token for text, including
+instructions, tools and retained reasoning. The provider's actual count
+can be higher or lower. It budgets 2048 tokens per image, including images
+returned by tools, and 32 tokens per second of recorded audio (2048 if the
+duration is unknown).
 When the estimate would refuse a long text exchange, `lmc` can make sizing
 requests for groups of complete exchanges, or measure large text fields in
 fragments. Sizing requests never execute tools. Missing usage or a transient
@@ -170,8 +184,11 @@ the run so you can restore credentials and resume.
 ## History and pins
 
 `history/search` and `history/read` retrieve visible text and attachment
-metadata from the active branch, including earlier windows. Search returns
-block references and indicates whether more matches exist. Read accepts a
+metadata from the active branch, including earlier windows. Search skips
+the pending question by default. Scope `all` includes that question and
+`archived` searches only the compacted prefix. Use kind `call` to find tool
+arguments or `result` to find the original output. Search returns block
+references and indicates whether more matches exist. Read accepts a
 reference and byte offset and returns at most 4096 bytes, the text's length,
 and the next offset until the end. In a known window, one round of history
 calls returns at most about half the window. A read past that gets a shorter
