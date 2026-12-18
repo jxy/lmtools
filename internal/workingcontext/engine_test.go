@@ -19,6 +19,48 @@ import (
 	"testing"
 )
 
+func TestIntermediateHandoffFitsNextWriter(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		draft, shorter int
+		wantErr        bool
+	}{
+		{"above target", 5064, 0, false},
+		{"shortened above target", 45000, 5064, false},
+		{"still too large", 45000, 44000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := testEngine(contextcfg.Handoff)
+			e.Binding.Window, e.Binding.Trigger = 32768, 15000
+			raw := []core.TypedMessage{core.NewTextMessage("user", strings.Repeat("x", 18000))}
+			draft := strings.Repeat("a", tc.draft)
+			writes, shortens := 0, 0
+			e.Write = func(_ context.Context, system, source string) (string, error) {
+				if strings.HasPrefix(system, "Shorten") {
+					shortens++
+					if source != draft || tc.shorter == 0 {
+						t.Fatal("unnecessary shortening")
+					}
+					draft = strings.Repeat("b", tc.shorter)
+					return draft, nil
+				}
+				writes++
+				if writes == 1 {
+					return draft, nil
+				}
+				if tc.wantErr || !strings.Contains(source, draft) {
+					t.Fatal("wrong draft passed to next writer")
+				}
+				return "complete", nil
+			}
+			got, err := e.summarize(t.Context(), "", raw, MemoryRefs(raw), 0, len(raw))
+			if (err != nil) != tc.wantErr || (!tc.wantErr && (got != "complete" || writes != 2)) || shortens > 1 || (shortens == 1) != (tc.shorter != 0) {
+				t.Fatalf("writes %d, shortenings %d, result %q, error %v", writes, shortens, got, err)
+			}
+		})
+	}
+}
+
 func TestCheckpointAndSizingAdvanceOverRawCommandBytes(t *testing.T) {
 	ctx := context.Background()
 	store := core.NewMemorySessionStore("", "read the tool output")

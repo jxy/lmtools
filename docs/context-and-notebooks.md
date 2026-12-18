@@ -203,6 +203,10 @@ later run disables history reads, only the excerpts are available and `lmc`
 says so. History has only the bytes originally captured. Increase
 `-tool-max-output-bytes` before running the command if you need more.
 
+A large exchange can take several writer calls. A draft above the requested
+length can carry forward if the next writer request still fits. The final
+handoff must fit with the task and its other context.
+
 If the writer fails, `lmc` keeps the preceding context while it fits. Once
 it exceeds the ceiling, a run with access to archived history can continue
 with references to the original records and reports the fallback. At a later

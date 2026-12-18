@@ -535,13 +535,12 @@ func priorHandoff(base contextstate.Checkpoint) string {
 	return base.Handoff
 }
 
-// writerTakes reports whether the input ceiling holds a writer request that
-// starts from base: the writer's instructions, base's handoff, and a full
-// chunk of original records.
-func (e *Engine) writerTakes(base contextstate.Checkpoint) bool {
+// writerTakes checks that the instructions, previous handoff and a full
+// chunk of original records fit under the writer's input ceiling.
+func (e *Engine) writerTakes(previous string) bool {
 	request := []core.TypedMessage{
 		core.NewTextMessage("system", handoffPrompt+e.lengthNote()),
-		core.NewTextMessage("user", writerSource(priorHandoff(base), "")),
+		core.NewTextMessage("user", writerSource(previous, "")),
 	}
 	return estimate(request, (e.chunkSize()+1)/2) <= e.writerBudget().Ceiling()
 }
@@ -562,16 +561,22 @@ func (e *Engine) summarize(ctx context.Context, previous string, raw []core.Type
 		if err != nil {
 			return err
 		}
-		if !final && len(draft) > limit {
+		// The byte target guides the writer. An intermediate draft only
+		// needs to fit the next writer call. The final one goes through
+		// fitCheckpoint with the actual task, catalog and pins.
+		if !final && !e.writerTakes(draft) {
 			draft, err = e.shorten(ctx, draft, limit)
 			if err != nil {
 				return err
 			}
-		}
-		if strings.TrimSpace(draft) == "" || (!final && len(draft) > limit) {
-			return fmt.Errorf("checkpoint writer returned %d bytes (limit %d)", len(draft), limit)
+			if !e.writerTakes(draft) {
+				return fmt.Errorf("checkpoint writer returned %d bytes, too large for the next writer request", len(draft))
+			}
 		}
 		previous = strings.TrimSpace(draft)
+		if previous == "" {
+			return errors.New("checkpoint writer returned an empty handoff")
+		}
 		chunk.Reset()
 		return nil
 	}
@@ -992,7 +997,7 @@ func (e *Engine) writeCheckpoint(ctx context.Context, raw []core.TypedMessage, r
 		if baseErr != nil {
 			return previous, baseErr
 		}
-		if base.Count > 0 && !preview && !e.Binding.ArchiveOnly() && !e.writerTakes(base) {
+		if base.Count > 0 && !preview && !e.Binding.ArchiveOnly() && !e.writerTakes(priorHandoff(base)) {
 			e.noticeOnce("records", "Writing the handoff from the original records: the handoff through message %d leaves the writer no room for them", base.Count)
 			base = contextstate.Checkpoint{}
 		}
