@@ -4,39 +4,62 @@ package core
 
 import (
 	"errors"
+	"fmt"
+	"lmtools/internal/processwait"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
-	"time"
 )
 
-// Separate the command from the approval terminal. Group signals reach
-// children that inherit the pipes, including when the parent exits first.
-func isolateCommand(cmd *exec.Cmd, signalled *bool) {
+// Keep the leader's PID reserved through the last group signal. Once
+// Cmd.Wait reaps it, that number may already belong to another group.
+func isolateCommand(cmd *exec.Cmd, background bool, signalled *bool) func() error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if !processwait.Supported {
+		return cmd.Wait
+	}
+
+	var mu sync.Mutex
+	reaping := false
 	cmd.Cancel = func() error {
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			return err
+		mu.Lock()
+		defer mu.Unlock()
+		if reaping {
+			return os.ErrProcessDone
 		}
-		group := -cmd.Process.Pid
-		if err := syscall.Kill(group, syscall.SIGTERM); err != nil {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != nil {
 			if errors.Is(err, syscall.ESRCH) {
 				return os.ErrProcessDone
 			}
 			return err
 		}
 		*signalled = true
-		deadline := time.Now().Add(CommandWaitDelay)
-		for syscall.Kill(group, 0) == nil {
-			if time.Now().After(deadline) {
-				if err := syscall.Kill(group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-					return err
-				}
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
 		return nil
+	}
+
+	return func() error {
+		// CommandContext's WaitDelay kills a leader that ignores TERM.
+		// Once it exits, close out the rest of a managed or cancelled group.
+		group := -cmd.Process.Pid
+		_, err := processwait.WaitUnreaped(cmd.Process.Pid)
+		mu.Lock()
+		reaping = true
+		cleanup := err == nil && (background || *signalled)
+		if cleanup {
+			err = syscall.Kill(group, syscall.SIGKILL)
+		}
+		mu.Unlock()
+		runErr := cmd.Wait()
+		// Darwin can return EPERM when only the zombie leader remains.
+		// After reaping, only probe for absence. Never send another signal.
+		if cleanup && (err == syscall.ESRCH || (err == syscall.EPERM && syscall.Kill(group, 0) == syscall.ESRCH)) {
+			return runErr
+		}
+		if err != nil {
+			return errors.Join(runErr, fmt.Errorf("finish command group: %w", err))
+		}
+		return runErr
 	}
 }
 

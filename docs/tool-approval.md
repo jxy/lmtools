@@ -86,13 +86,14 @@ and invoking server tools. [Example whitelist](../examples/lmc/tool-whitelist.tx
 On Unix each command runs in its own session without a controlling
 terminal. A program that requires a terminal prompt must be run in your
 shell or configured for unattended input. On timeout or cancellation,
-lmc asks the command group to terminate and allows up to two seconds
-before forcing surviving group members to exit. When a program
-handles the termination signal and exits with its own code, the result
-still reports the timeout or cancellation. A child that starts its
-own session can outlive the group. A normal exit leaves background jobs
-alone. A command that started returns a final host line with its elapsed
-time and exit status, signal or timeout.
+`lmc` asks the group to terminate on macOS, Linux and supported FreeBSD
+builds. The command has up to two seconds to clean up. When it exits,
+`lmc` stops any remaining group members. This also applies on normal exit
+for `"background": true`. Run the long process directly or have its shell
+wait for it. A foreground command can still leave children running on
+normal exit. A child that creates its own process group can outlive either
+command. The final status reports the timeout or cancellation even if a
+termination handler exits successfully.
 
 ### Files and output
 

@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"lmtools/internal/errors"
+	"lmtools/internal/processwait"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,5 +82,51 @@ func TestDeadlineSurvivesCommandTerminationHandler(t *testing.T) {
 	})
 	if result.Code != errors.ErrCodeTimeout || !strings.Contains(result.CommandStatus, "timeout") || !strings.Contains(result.Output, "cleanup") {
 		t.Fatalf("termination cleanup hid the timeout: %+v", result)
+	}
+}
+
+func TestBackgroundExitStopsRemainingGroup(t *testing.T) {
+	if !processwait.Supported {
+		t.Skip("needs a wait without reaping")
+	}
+	for _, redirect := range []string{"", " >/dev/null 2>&1"} {
+		t.Run("redirect="+redirect, func(t *testing.T) {
+			e := testJobs(t, RequestOptions{})
+			marker := filepath.Join(t.TempDir(), "leaked")
+			script := `(trap '' TERM; sleep .4; echo leaked > "$1")` + redirect + ` & echo finished; exit 3`
+			if r := jobRun(t, e, jobCommand("sh", "-c", script, "sh", marker)); r.BackgroundJob != 1 {
+				t.Fatal(r)
+			}
+			r := jobRun(t, e, jobAction(1, "wait"))
+			if !strings.Contains(r.CommandStatus, "exit 3") || r.Output != "finished\n" {
+				t.Fatal(r)
+			}
+			time.Sleep(600 * time.Millisecond)
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("job left a child running: %v", err)
+			}
+		})
+	}
+}
+
+func TestBackgroundCancelReportsCancellationAfterCleanup(t *testing.T) {
+	e := testJobs(t, RequestOptions{})
+	ready := filepath.Join(t.TempDir(), "ready")
+	r := jobRun(t, e, jobCommand("sh", "-c", `trap 'echo cleanup; exit 0' TERM; echo ok > "$1"; sleep 5`, "sh", ready))
+	if r.BackgroundJob != 1 {
+		t.Fatal(r)
+	}
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("missing ready file")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r = jobRun(t, e, jobAction(1, "cancel"))
+	if r.Code != errors.ErrCodeCancelled || !strings.Contains(r.CommandStatus, "cancelled") || !strings.Contains(r.Output, "cleanup") {
+		t.Fatal(r)
 	}
 }
