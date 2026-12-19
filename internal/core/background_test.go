@@ -260,3 +260,21 @@ func TestBackgroundFullPoolDoesNotBlockNextRound(t *testing.T) {
 		})
 	}
 }
+
+func TestBackgroundWaitLetsOtherSlotsMakeProgress(t *testing.T) {
+	e := testJobs(t, RequestOptions{MaxToolParallel: 2, ToolTimeout: 3 * time.Second})
+	gate := filepath.Join(t.TempDir(), "release")
+	if r := jobRun(t, e, jobCommand("sh", "-c", `while [ ! -f "$1" ]; do sleep .02; done; echo released`, "sh", gate)); r.BackgroundJob != 1 {
+		t.Fatal(r)
+	}
+	if r := jobRun(t, e, jobCommand("sleep", "8")); r.BackgroundJob != 2 {
+		t.Fatal(r)
+	}
+	// Cancelling job 2 frees the slot needed to unblock job 1.
+	r := e.ExecuteParallel(t.Context(), []ToolCall{
+		jobAction(1, "wait"), commandCall("release", "touch", gate), jobAction(2, "cancel"),
+	}, nil)
+	if r[0].Output != "released\n" || r[0].Error != "" || r[1].Error != "" || r[2].Code != errors.ErrCodeCancelled {
+		t.Fatal(r)
+	}
+}

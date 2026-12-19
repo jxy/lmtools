@@ -45,39 +45,47 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 	}
 
 	feed := newResultFeed(ui, calls, r.results, runnable)
-	// Controls can release a slot even when all workers are occupied.
-	queue := make(chan preparedExecution, len(prepared))
-	var wg sync.WaitGroup
+	if e.slots == nil {
+		e.slots = make(chan struct{}, limit)
+	}
+	// A call can finish without freeing a slot (launch), or free one
+	// before the other calls finish (cancel). Observe both independently.
+	done := make(chan struct{}, len(prepared))
+	pending := 0
+	start := func(exec preparedExecution) {
+		pending++
+		go func() {
+			r.run(ctx, exec, feed)
+			if exec.control == nil && r.results[exec.index].BackgroundJob == 0 {
+				<-e.slots
+			}
+			done <- struct{}{}
+		}()
+	}
+	queue := prepared[:0]
 	for _, exec := range prepared {
 		if exec.control != nil {
-			wg.Go(func() { r.run(ctx, exec, feed) })
+			start(exec)
 		} else {
-			queue <- exec
-		}
-	}
-	close(queue)
-
-	// A successful launch takes over its worker's slot. Recount between
-	// batches of workers in case a job finished or was cancelled.
-	for {
-		for range min(limit-e.background.running(), len(queue)) {
-			wg.Go(func() {
-				for exec := range queue {
-					r.run(ctx, exec, feed)
-					if r.results[exec.index].BackgroundJob != 0 {
-						return
-					}
-				}
-			})
-		}
-		wg.Wait()
-		if len(queue) == 0 || e.background.running() >= limit {
-			break
+			queue = append(queue, exec)
 		}
 	}
 
-	// Waiting here could block the very next request to cancel a job.
-	for exec := range queue {
+	// Wait only while this batch has work in flight. If jobs alone fill
+	// the pool, return control so the model can wait or cancel.
+	for len(queue) > 0 && (pending > 0 || len(e.slots) < limit) {
+		select {
+		case e.slots <- struct{}{}:
+			start(queue[0])
+			queue = queue[1:]
+		case <-done:
+			pending--
+		}
+	}
+	for range pending {
+		<-done
+	}
+	for _, exec := range queue {
 		result := ToolResult{
 			ID: exec.id, NotRun: true, Code: errors.ErrCodeExecError,
 			Error: "background jobs occupy all tool slots. Wait for or cancel a job before retrying.",

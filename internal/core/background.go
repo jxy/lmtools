@@ -170,16 +170,6 @@ func (e *Executor) Close() {
 	}
 }
 
-func (jobs *commandJobs) running() int {
-	n := 0
-	for _, j := range jobs.list {
-		if !j.finished() {
-			n++
-		}
-	}
-	return n
-}
-
 // ExecutePending finishes a recovered batch before a new turn can begin.
 // Keep the original arguments for approval but join any newly started
 // command here. A prior process's job IDs cannot control new jobs.
@@ -205,6 +195,10 @@ func (e *Executor) startJob(ctx context.Context, exec preparedExecution) ToolRes
 	go func() {
 		j.result = e.runCommand(ctx, exec, capture, j)
 		cancel()
+		if j.id != 0 {
+			// Only a successful launch took the slot from its caller.
+			<-e.slots
+		}
 		close(j.done)
 		if j.id == 0 {
 			close(j.ready)

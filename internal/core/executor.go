@@ -197,6 +197,7 @@ type Executor struct {
 	whitelistPath  string // Path to whitelist file for error messages
 	maxOutputSize  int64
 	maxParallel    int
+	slots          chan struct{} // one token per active command, including jobs from earlier rounds
 	background     commandJobs
 	joinLaunches   bool
 	// maxImageBytes caps what one view_image call reads; see ToolImageByteLimit.
@@ -364,13 +365,7 @@ func NewExecutor(cfg RequestOptions, log ExecLogger, approver Approver) (*Execut
 	return e, nil
 }
 
-// effectiveMaxParallel floors the worker count at one. Zero workers is not a
-// serial batch, it is a permanent one: the jobs channel is unbuffered, so the
-// first send blocks with nobody ranging over it and ExecuteParallel never
-// returns. RequestOptions.GetMaxToolParallel clamps a non-positive value before
-// NewExecutor sees it, which is why nothing else stands between a policy
-// assembled by hand — the case the nil-approver backstop above is also written
-// for — and a hung turn.
+// An executor built without NewExecutor still needs at least one slot.
 func effectiveMaxParallel(maxParallel int) int {
 	if maxParallel < 1 {
 		return 1
