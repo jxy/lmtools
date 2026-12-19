@@ -130,3 +130,27 @@ func TestBackgroundInterruptDuringWaitKeepsOutput(t *testing.T) {
 		t.Fatalf("saved wait: %+v", last.Blocks)
 	}
 }
+
+func TestBackgroundDiagnosticPipeClosed(t *testing.T) {
+	m, cmd, stopped := backgroundWaitCommand(t)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	cmd.Stderr = writer
+	reply := m.replies[1]
+	m.replies[1] = func() (map[string]any, int) {
+		answer, status := reply()
+		reader.Close() // the job is running and its TERM handler is ready
+		return answer, status
+	}
+	err = cmd.Run()
+	if _, statErr := os.Stat(stopped); statErr != nil {
+		t.Fatal("job missed cleanup", statErr)
+	}
+	if err == nil || cmd.ProcessState.ExitCode() != exitError || m.requests() != 2 {
+		t.Fatalf("exit=%v requests=%d", err, m.requests())
+	}
+}

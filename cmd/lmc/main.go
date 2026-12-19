@@ -401,7 +401,8 @@ func run(notifier core.Notifier) error {
 	out, err := runTurn(ctx, env, opts, turnInput{text: inputStr})
 	reportSaved(notifier, out, err, inputStr != "" || len(opts.Images) > 0)
 	if cause := context.Cause(ctx); stdErrors.Is(cause, errEditorTerminal) || stdErrors.Is(cause, syscall.EPIPE) {
-		return cause
+		// stderr itself may be the broken pipe. Report before restoring SIGPIPE.
+		return reportError(notifier, cause)
 	}
 	return err
 }
