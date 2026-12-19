@@ -38,6 +38,11 @@ Interrupting the turn stops its jobs. A resume can recover a recorded launch,
 but job IDs and processes belong to the original turn. A pending command
 approved on resume runs to completion there.
 
+If `lmc` cannot prompt to extend `-max-tool-rounds`, a background command
+started in the last round returns its output directly. It still requires
+background approval. Use `wait` by the last round to collect earlier jobs.
+Automatic notifications carry status only and do not reset the limit.
+
 Include both tool names when filtering for background commands. Excluding
 the control tool disables `background` on `universal_command`.
 

@@ -184,8 +184,8 @@ func (jobs *commandJobs) running() int {
 // Keep the original arguments for approval but join any newly started
 // command here. A prior process's job IDs cannot control new jobs.
 func (e *Executor) ExecutePending(ctx context.Context, calls []ToolCall, ui ToolUI) []ToolResult {
-	e.recovering = true
-	defer func() { e.recovering = false }()
+	e.joinLaunches = true
+	defer func() { e.joinLaunches = false }()
 	return e.ExecuteParallel(ctx, calls, ui)
 }
 

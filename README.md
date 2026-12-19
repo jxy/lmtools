@@ -177,7 +177,9 @@ With `-tool`, ask the model to run a long build in the background while
 it reviews the source. Each running job uses one `-max-tool-parallel` slot
 and keeps its command timeout. The model can check output, wait or cancel
 with `universal_command_background_job_control`. Job IDs last for one turn.
-Use `-tool-include universal_command` for foreground commands alone.
+On the last round of an unattended run, `lmc` waits for newly launched
+commands and returns their output directly. Use `-tool-include universal_command`
+for foreground commands alone.
 
 `lmc` reports running jobs and completions with tool results. If the model
 answers early, `lmc` waits locally for the remaining jobs and sends their

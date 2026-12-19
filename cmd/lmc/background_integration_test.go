@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,15 +103,36 @@ func TestBackgroundControlCollectsCompletion(t *testing.T) {
 	requireContains(t, m.last(), "cancel")
 }
 
+func TestBackgroundLastRoundReturnsOutput(t *testing.T) {
+	m := newMatrix(t)
+	m.replies = append(m.replies, jobReply("launch", core.UniversalCommandToolName, core.UniversalCommandArgs{
+		Command: []string{"echo", "receipt"}, Background: true,
+	}))
+	rules := filepath.Join(t.TempDir(), "rules")
+	if err := os.WriteFile(rules, []byte(`{"command":["echo","receipt"],"background":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.ok("run it", "-tool", "-tool-whitelist", rules, "-tool-non-interactive", "-max-tool-rounds", "1")
+	if m.requests() != 2 {
+		t.Fatalf("requests=%d, want 2", m.requests())
+	}
+	requireContains(t, m.last(), `receipt\n[lmc] exit 0`, "round 1/1")
+	requireLacks(t, m.last(), "background job 1 started", "Automatic background completion")
+}
+
 func TestBackgroundNoticeDoesNotResetRounds(t *testing.T) {
 	m := newMatrix(t)
 	queueEarlyAnswer(t, m)
+	// Launch with one more round available, then spend that round on
+	// status while the command is still waiting for the release file.
+	m.replies = slices.Insert(m.replies, 1, jobReply("poll", core.JobControlToolName, map[string]any{"id": 1, "action": "status"}))
 	m.replies = append(m.replies, jobReply("read", core.JobControlToolName, map[string]any{"id": 1, "action": "wait"}))
-	_, stderr, err := m.run("Run a check", "-tool", "-tool-auto-approve", "-max-tool-rounds", "1")
-	if err == nil || m.requests() != 3 {
+	_, stderr, err := m.run("Run a check", "-tool", "-tool-auto-approve", "-max-tool-rounds", "2")
+	if err == nil || m.requests() != 4 {
 		t.Fatalf("requests=%d, err=%v, stderr=%s", m.requests(), err, stderr)
 	}
 	requireContains(t, stderr, "maximum tool execution rounds")
+	requireContains(t, m.last(), "round 2/2", "Automatic background completion")
 }
 
 func TestBackgroundStructuredAnswer(t *testing.T) {

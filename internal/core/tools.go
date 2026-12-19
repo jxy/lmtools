@@ -321,6 +321,9 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		// Review, approve, execute, and display the batch. Approval preflight is
 		// completed before any parallel worker starts.
 		executor.SetRecorder(claim)
+		// Without another round to collect a new job, return its output
+		// now. Keep background=true for approval and process cleanup.
+		executor.joinLaunches = !executor.policy.canPrompt && round+1 == maxRounds
 		results := executor.ExecuteParallel(tc.Ctx, response.ToolCalls, tc.UI)
 		recordErr := executor.TakeRecordingError()
 

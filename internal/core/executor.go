@@ -198,7 +198,7 @@ type Executor struct {
 	maxOutputSize  int64
 	maxParallel    int
 	background     commandJobs
-	recovering     bool
+	joinLaunches   bool
 	// maxImageBytes caps what one view_image call reads; see ToolImageByteLimit.
 	maxImageBytes int
 	// imageUnavailable, when set, is why every view_image call is refused
@@ -1020,7 +1020,7 @@ func (e *Executor) executePrepared(ctx context.Context, exec preparedExecution) 
 	if exec.control != nil {
 		return exec.control.run(ctx, exec.id)
 	}
-	if cmdArgs != nil && cmdArgs.Background && !e.recovering {
+	if cmdArgs != nil && cmdArgs.Background && !e.joinLaunches {
 		return e.startJob(ctx, exec)
 	}
 	if exec.image != nil {
