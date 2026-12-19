@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"lmtools/internal/errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -28,7 +29,7 @@ type commandJob struct {
 	id       int
 	start    time.Time
 	cancel   context.CancelFunc
-	files    []commandFileClaim
+	files    []commandFile
 	ready    chan struct{}
 	done     chan struct{}
 	result   ToolResult // immutable once done closes
@@ -74,14 +75,25 @@ func (jobs *commandJobs) register(j *commandJob) {
 	close(j.ready)
 }
 
-func (jobs *commandJobs) files() []commandFileClaim {
-	var files []commandFileClaim
+// Compare the files actually opened, even if a running job's path has
+// been renamed or replaced since launch. Two readers can share a file.
+func (jobs *commandJobs) checkFiles(opened []commandFile) error {
+	if len(opened) == 0 {
+		return nil
+	}
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
 	for _, j := range jobs.list {
-		if !j.finished() {
-			files = append(files, j.files...)
+		for _, f := range opened {
+			for _, prior := range j.files {
+				// Only regular outputs are marked for truncation.
+				if (f.truncate || prior.truncate) && os.SameFile(f.info, prior.info) {
+					return fmt.Errorf("%q conflicts with a running background job", f.path)
+				}
+			}
 		}
 	}
-	return files
+	return nil
 }
 
 // IsJobNotice distinguishes an automatic follow-up from the user's task.
@@ -190,13 +202,16 @@ func (e *Executor) startJob(ctx context.Context, exec preparedExecution) ToolRes
 	}
 	j := &commandJob{
 		cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}),
-		files: commandFileClaims(exec.args), limit: min(capture.shown, 4096),
+		limit: min(capture.shown, 4096),
 	}
 	go func() {
 		j.result = e.runCommand(ctx, exec, capture, j)
 		cancel()
 		if j.id != 0 {
-			// Only a successful launch took the slot from its caller.
+			// Release the file claims before another call can take the slot.
+			e.background.mu.Lock()
+			j.files = nil
+			e.background.mu.Unlock()
 			<-e.slots
 		}
 		close(j.done)

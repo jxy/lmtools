@@ -62,7 +62,7 @@ func TestConfigureCommandFilesHonorsDoneContextBeforeTruncation(t *testing.T) {
 
 			ctx, cancel := tt.context()
 			defer cancel()
-			files, err := configureCommandFiles(ctx, &exec.Cmd{}, &UniversalCommandArgs{StdoutFile: path})
+			files, err := new(Executor).configureCommandFiles(ctx, &exec.Cmd{}, &UniversalCommandArgs{StdoutFile: path})
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("configureCommandFiles() error = %v, want %v", err, tt.wantErr)
 			}

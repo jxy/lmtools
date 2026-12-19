@@ -114,6 +114,8 @@ that file when it can.
 
 Two calls in one round cannot write the same regular file, or read a regular
 file another call writes. `lmc` denies each call involved in a collision.
+A running job keeps this protection across rounds, even if you rename
+the open file. A conflicting redirection is refused before truncation.
 Permitted devices can be shared. For example, several calls can redirect
 output to `/dev/null`. A call can send stdout and stderr to the same file.
 

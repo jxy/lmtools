@@ -28,7 +28,7 @@ type commandFile struct {
 
 // runCommandWithIO runs a command, captures non-redirected output up to
 // maxSize bytes, and owns all redirected file lifetimes.
-func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, cw io.Writer, run func() error) error {
+func (e *Executor) runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs, cw io.Writer, job *commandJob, wait func() error) error {
 	// Use one capped writer so non-redirected stdout and stderr retain the
 	// existing combined-output behavior.
 
@@ -44,12 +44,21 @@ func runCommandWithIO(ctx context.Context, cmd *exec.Cmd, args *UniversalCommand
 		}
 	}
 
-	commandFiles, err := configureCommandFiles(ctx, cmd, args)
+	commandFiles, err := e.configureCommandFiles(ctx, cmd, args)
 	if err != nil {
 		return err
 	}
 
-	runErr := runCommandWithLiteralStdin(cmd, args.Stdin, run)
+	runErr := runCommandWithLiteralStdin(cmd, args.Stdin, func() error {
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		if job != nil {
+			job.files = commandFiles
+			e.background.register(job)
+		}
+		return wait()
+	})
 	if stdErrors.Is(runErr, exec.ErrWaitDelay) {
 		// Reached only when the command itself succeeded, which is precisely
 		// the case that used to be reported as an unqualified success after an
@@ -245,7 +254,7 @@ func unwrapPathError(err error) error {
 	return err
 }
 
-func configureCommandFiles(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs) ([]commandFile, error) {
+func (e *Executor) configureCommandFiles(ctx context.Context, cmd *exec.Cmd, args *UniversalCommandArgs) ([]commandFile, error) {
 	opened := make([]commandFile, 0, 3)
 	fail := func(err error) ([]commandFile, error) {
 		if cleanupErr := releaseCommandFiles(opened, false); cleanupErr != nil {
@@ -302,6 +311,9 @@ func configureCommandFiles(ctx context.Context, cmd *exec.Cmd, args *UniversalCo
 		stderrFile = stdoutFile
 	}
 
+	if err := e.background.checkFiles(opened); err != nil {
+		return fail(err)
+	}
 	if err := truncateCommandOutputs(ctx, opened); err != nil {
 		return fail(err)
 	}

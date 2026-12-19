@@ -513,7 +513,7 @@ func (c sharedFileConflict) message() string {
 // picking a winner: the model can rerun them in separate rounds or give each its
 // own file, and either way it learns why. Two readers of one file do not
 // interfere and are left alone.
-func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult, active ...commandFileClaim) []preparedExecution {
+func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult) []preparedExecution {
 	type claim struct {
 		index  int
 		path   string
@@ -541,14 +541,6 @@ func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult,
 			if files.shareable(claimed.path) {
 				continue
 			}
-			for _, prior := range active {
-				if (prior.writes || claimed.writes) && files.same(prior.path, claimed.path) {
-					results[exec.index] = ToolResult{
-						ID: exec.id, NotRun: true, Code: errors.ErrCodeInvalidInput,
-						Error: fmt.Sprintf("%q conflicts with a running background job. Wait for it to finish.", claimed.path),
-					}
-				}
-			}
 			for _, existing := range claims {
 				if existing.index == exec.index || (!existing.writes && !claimed.writes) {
 					continue
@@ -564,15 +556,12 @@ func rejectSharedOutputFiles(prepared []preparedExecution, results []ToolResult,
 		}
 	}
 
-	if len(conflicts) == 0 && len(active) == 0 {
+	if len(conflicts) == 0 {
 		return prepared
 	}
 
 	remaining := prepared[:0]
 	for _, exec := range prepared {
-		if results[exec.index].NotRun {
-			continue
-		}
 		conflict, conflicted := conflicts[exec.index]
 		if !conflicted {
 			remaining = append(remaining, exec)
@@ -797,7 +786,7 @@ func newCommand(ctx context.Context, cmdArgs *UniversalCommandArgs) *exec.Cmd {
 // command that never ran. Reported as an ordinary failure it read as "Failed in
 // 0ms: chdir /no/such/dir", which describes a command that ran instantly and
 // says nothing about the zero bytes it did not write.
-func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w io.Writer, onStart func()) (started bool, status string, err error) {
+func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommandArgs, w io.Writer, job *commandJob) (started bool, status string, err error) {
 	timeout := commandTimeout(cmdArgs.Timeout, e.defaultTimeout)
 	if cmdArgs.Timeout > MaxCommandTimeoutSeconds && e.log != nil && e.log.IsDebugEnabled() {
 		e.log.Debugf("Command timeout %ds exceeds the %ds maximum; using %v",
@@ -819,15 +808,7 @@ func (e *Executor) executeCommand(ctx context.Context, cmdArgs *UniversalCommand
 	cmd.WaitDelay = CommandWaitDelay
 
 	// Capture streams that were not redirected to files.
-	err = runCommandWithIO(ctx, cmd, cmdArgs, w, func() error {
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		if onStart != nil {
-			onStart()
-		}
-		return wait()
-	})
+	err = e.runCommandWithIO(ctx, cmd, cmdArgs, w, job, wait)
 	// Cmd.Wait joins its cancellation goroutine. A TERM handler can
 	// finish cleanup with a normal nonzero exit. Only attribute that
 	// exit to cancellation if we actually signalled the group.
@@ -1042,12 +1023,10 @@ func (e *Executor) runCommand(ctx context.Context, exec preparedExecution, captu
 
 	// Execute the command
 	var output io.Writer = capture
-	var onStart func()
 	if job != nil {
 		output = io.MultiWriter(capture, job)
-		onStart = func() { e.background.register(job) }
 	}
-	started, status, err := e.executeCommand(ctx, cmdArgs, output, onStart)
+	started, status, err := e.executeCommand(ctx, cmdArgs, output, job)
 
 	// Record results
 	result.Elapsed = int64(time.Since(start).Milliseconds())

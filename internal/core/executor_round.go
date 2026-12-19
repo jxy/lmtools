@@ -20,7 +20,7 @@ func (e *Executor) ExecuteParallel(ctx context.Context, calls []ToolCall, ui Too
 		r.show(ctx, ui)
 	}
 	r.approve(ctx, ui)
-	prepared := rejectSharedOutputFiles(r.runnable(), r.results, e.background.files()...)
+	prepared := rejectSharedOutputFiles(r.runnable(), r.results)
 	if len(prepared) == 0 && ctx.Err() != nil {
 		// A round the operator cancelled before anything ran has nothing to
 		// show: every result says the same thing, and the turn reports it once.

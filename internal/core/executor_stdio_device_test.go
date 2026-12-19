@@ -111,7 +111,7 @@ func TestPermittedDeviceIsNeverMarkedForTruncation(t *testing.T) {
 	requireCharacterDevice(t, "/dev/null")
 
 	regular := filepath.Join(t.TempDir(), "out.log")
-	opened, err := configureCommandFiles(context.Background(), &exec.Cmd{}, &UniversalCommandArgs{
+	opened, err := new(Executor).configureCommandFiles(context.Background(), &exec.Cmd{}, &UniversalCommandArgs{
 		StdoutFile: regular,
 		StderrFile: "/dev/null",
 	})

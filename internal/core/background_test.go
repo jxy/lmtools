@@ -278,3 +278,51 @@ func TestBackgroundWaitLetsOtherSlotsMakeProgress(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestBackgroundRedirectSurvivesRename(t *testing.T) {
+	for _, stream := range []string{"input", "output"} {
+		t.Run(stream, func(t *testing.T) {
+			e := testJobs(t, RequestOptions{})
+			path := filepath.Join(t.TempDir(), "log")
+			args := UniversalCommandArgs{Command: []string{"sleep", "8"}, Background: true}
+			if stream == "input" {
+				if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args.StdinFile = path
+			} else {
+				args.StdoutFile = path
+			}
+			r := jobRun(t, e, ToolCall{Name: UniversalCommandToolName, ID: "launch", Args: marshalCommandArgs(t, args)})
+			if r.BackgroundJob != 1 {
+				t.Fatal(r)
+			}
+			moved := path + ".old"
+			if err := os.Rename(path, moved); err != nil {
+				t.Fatal(err)
+			}
+			// A replacement under the original name cannot identify the file the job holds.
+			if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if stream == "input" {
+				reader := UniversalCommandArgs{Command: []string{"cat"}, StdinFile: moved}
+				if r := jobRun(t, e, ToolCall{Name: UniversalCommandToolName, ID: "read", Args: marshalCommandArgs(t, reader)}); r.Output != "original" {
+					t.Fatal(r)
+				}
+			}
+			args = UniversalCommandArgs{Command: []string{"echo", "overwrite"}, StdoutFile: moved}
+			call := ToolCall{Name: UniversalCommandToolName, ID: "overwrite", Args: marshalCommandArgs(t, args)}
+			if r := jobRun(t, e, call); !r.NotRun || !strings.Contains(r.Error, "running background job") {
+				t.Fatal(r)
+			}
+			if stream == "input" {
+				assertFileContents(t, moved, "original")
+			}
+			jobRun(t, e, jobAction(1, "cancel"))
+			if r := jobRun(t, e, call); r.Error != "" {
+				t.Fatal(r)
+			}
+		})
+	}
+}
