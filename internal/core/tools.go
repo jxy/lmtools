@@ -334,6 +334,10 @@ func handleToolExecutionLoop(tc ToolContext) ToolExecutionResult {
 		// an outcome does not stop the save either; the failure is reported
 		// once the save has been attempted.
 		additionalText := BuildTruncationNotes(results, response.ToolCalls)
+		if tc.Ctx.Err() != nil {
+			// Settle any uncollected jobs before recording this cancelled round.
+			executor.Close()
+		}
 		jobs := executor.background.feedback(tc.Notifier)
 		if len(results) > 0 && (tc.ExecCfg.RoundInfo != nil || jobs != "") {
 			info := RoundInfo{Number: round%maxRounds + 1, Limit: maxRounds}

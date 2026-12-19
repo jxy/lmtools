@@ -246,11 +246,14 @@ func (c *jobControl) run(ctx context.Context, id string) ToolResult {
 	}
 	select {
 	case <-ctx.Done():
-		return ToolResult{ID: id, Code: errors.ErrCodeCancelled, Error: ctx.Err().Error()}
+		// The turn still saves this call. Include output from the
+		// termination handler along with the command's actual status.
+		j.cancel()
+		<-j.done
 	case <-j.done:
-		j.reported.Store(true)
-		r := j.result
-		r.ID = id
-		return r
 	}
+	j.reported.Store(true)
+	r := j.result
+	r.ID = id
+	return r
 }

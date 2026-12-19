@@ -22,7 +22,7 @@ func backgroundWaitCommand(t *testing.T, flags ...string) (*matrix, *exec.Cmd, s
 	dir := t.TempDir()
 	m.replies = append(m.replies, jobReply("start", core.UniversalCommandToolName, core.UniversalCommandArgs{
 		Background: true, Workdir: dir,
-		Command: []string{"sh", "-c", `trap 'echo stopped > stopped; exit 0' TERM; sleep 5 & echo ready > ready; wait`},
+		Command: []string{"sh", "-c", `trap 'echo stopped > stopped; echo cleaned; exit 0' TERM; echo partial; sleep 5 & echo ready > ready; wait`},
 	}), func() (map[string]any, int) {
 		if !waitForFile(t, filepath.Join(dir, "ready"), 2*time.Second) {
 			t.Error("job did not start")
@@ -95,4 +95,38 @@ func TestCommandClosingStdinDoesNotCancelTurn(t *testing.T) {
 	}))
 	m.ok("run", "-tool", "-tool-auto-approve", "-context-policy", "full")
 	requireContains(t, m.last(), "exit 0")
+}
+
+func TestBackgroundInterruptDuringWaitKeepsOutput(t *testing.T) {
+	m, cmd, stopped := backgroundWaitCommand(t)
+	m.replies[1] = jobReply("collect", core.JobControlToolName, map[string]any{"id": 1, "action": "wait"})
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Let both the job and its wait start before interrupting the CLI.
+	if !waitForFile(t, filepath.Join(filepath.Dir(stopped), "ready"), 2*time.Second) {
+		t.Fatal("job did not start")
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		started, err := filepath.Glob(filepath.Join(m.dir, ".journal", "*", "*", "started.json"))
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("wait did not start: %v", err)
+		}
+		if len(started) == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != exitInterrupted || m.requests() != 2 {
+		t.Fatalf("exit=%v requests=%d", err, m.requests())
+	}
+	_, messages := completionSession(t, m.dir)
+	last := messages[len(messages)-1]
+	result, ok := last.Blocks[0].(core.ToolResultBlock)
+	if !ok || !result.IsError || result.ToolUseID != "collect" || !strings.Contains(result.Content, "partial") || !strings.Contains(result.Content, "cleaned") || !strings.Contains(result.Content, "[lmc] cancelled") {
+		t.Fatalf("saved wait: %+v", last.Blocks)
+	}
 }

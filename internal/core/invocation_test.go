@@ -293,3 +293,24 @@ func TestToolLoopReportsAPresentedResponseLeftUnsaved(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelledLaunchRecordsTerminalStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	claim := &recordingClaim{onFinish: cancel}
+	store := NewMemorySessionStore("", "run")
+	result := HandleToolExecution(ToolContext{
+		Ctx: ctx, Cfg: autoApproveConfig(), Logger: NewTestLogger(false), Notifier: NewTestNotifier(),
+		ExecCfg:         ToolExecutionConfig{Store: store, Journal: &recordingJournal{claim: claim}},
+		InitialResponse: Response{ToolCalls: []ToolCall{jobCommand("sleep", "5")}},
+	})
+	if !errors.Is(result.Error, context.Canceled) {
+		t.Fatal(result.Error)
+	}
+	messages, _ := store.Messages("")
+	last := messages[len(messages)-1].Blocks
+	line, ok := last[len(last)-1].(TextBlock)
+	if !ok || !strings.Contains(line.Text, "job 1 cancelled") {
+		t.Fatalf("saved round: %+v", last)
+	}
+}
