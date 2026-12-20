@@ -310,7 +310,7 @@ func TestMCPWhitelistRulesGovernScriptedRuns(t *testing.T) {
 
 // Automatic approval must not enable an unadvertised local tool.
 func TestLocalToolsRequireFlag(t *testing.T) {
-	bin := getLmcBinary(t)
+	bin := getLmcWithNotebookBinary(t)
 	cfg := writeMCPConfigFile(t, "fake", echoScenario(), nil)
 	key := writeTestAPIKeyFile(t, "test-openai-key")
 	dir := t.TempDir()

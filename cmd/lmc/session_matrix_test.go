@@ -46,15 +46,15 @@ type matrix struct {
 	usage func(body string) int
 }
 
-// matrixBinary copies the lmc binary to a directory beside a notebook
-// binary, which notebook runs start.
 var (
 	matrixOnce sync.Once
 	matrixBin  string
 	matrixErr  error
 )
 
-func newMatrix(t *testing.T) *matrix {
+// getLmcWithNotebookBinary builds notebook beside a copy of lmc so tests
+// can run with -notebook even when notebook is missing from PATH.
+func getLmcWithNotebookBinary(t *testing.T) string {
 	t.Helper()
 	matrixOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "lmc-matrix-*") //nolint:usetesting // shared by every matrix test; TestMain removes it
@@ -78,7 +78,12 @@ func newMatrix(t *testing.T) *matrix {
 	if matrixErr != nil {
 		t.Fatal(matrixErr)
 	}
-	m := &matrix{t: t, bin: matrixBin, dir: filepath.Join(t.TempDir(), "sessions"), key: writeTestAPIKeyFile(t, "mock")}
+	return matrixBin
+}
+
+func newMatrix(t *testing.T) *matrix {
+	t.Helper()
+	m := &matrix{t: t, bin: getLmcWithNotebookBinary(t), dir: filepath.Join(t.TempDir(), "sessions"), key: writeTestAPIKeyFile(t, "mock")}
 	m.store = session.Open(m.dir)
 	m.server = httptest.NewServer(http.HandlerFunc(m.serve))
 	t.Cleanup(m.server.Close)
