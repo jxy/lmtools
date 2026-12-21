@@ -7,6 +7,7 @@ import (
 	"lmtools/internal/contextcfg"
 	"lmtools/internal/contextstate"
 	"lmtools/internal/core"
+	"lmtools/internal/proxy"
 	"lmtools/internal/session"
 	"net/http"
 	"net/http/httptest"
@@ -100,6 +101,58 @@ func TestNotebookWindowFromCapAndCapacity(t *testing.T) {
 	}
 	if _, err = resolve("small", 0); err == nil || !strings.Contains(err.Error(), "-context-window") || calls != before {
 		t.Fatal("an offline preview without a window", calls, err)
+	}
+}
+
+// The gateway and apiproxy use different names for the context limit.
+// Both routes must let lmc select handoff for a model with a known window.
+func TestNotebookWindowFromTheFederatedList(t *testing.T) {
+	list := federatedModelList(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/federated/v1/models" || r.Header.Get("Authorization") != "Bearer fixture" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(list)
+	}))
+	defer server.Close()
+	api := server.URL + "/api/federated/v1"
+	handler, err := proxy.NewServer(&proxy.Config{
+		Provider: "openai", ProviderURL: api, ProviderKeySet: proxy.ProviderKeySet{OpenAIAPIKey: "fixture"},
+		SessionsDir: t.TempDir(), MaxRequestBodySize: 1 << 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := httptest.NewServer(handler)
+	defer gateway.Close()
+	key := writeTestAPIKeyFile(t, "fixture")
+	for _, route := range []struct{ name, url string }{{"direct", api}, {"proxy", gateway.URL + "/v1"}} {
+		for _, provider := range []string{"openai", "anthropic"} {
+			t.Run(route.name+"/"+provider, func(t *testing.T) {
+				args := []string{
+					"-provider", provider, "-provider-url", route.url, "-api-key-file", key,
+					"-sessions-dir", t.TempDir(), "-notebook", t.TempDir(),
+				}
+				if provider == "anthropic" {
+					args = append(args, "-anthropic-bearer")
+				}
+				for model, want := range map[string]int{"openai/gpt-oss-120b": 131072, "ergo": 1048576, "google/embeddinggemma-300m": 0} {
+					cfg, err := config.ParseFlags(append(args, "-model", model))
+					if err != nil {
+						t.Fatal(err)
+					}
+					opts := cfg.RequestOptions()
+					if err := resolveWindow(t.Context(), &cfg, &opts, core.NewTestNotifier(), "", nil); err != nil {
+						t.Fatal(err)
+					}
+					b := opts.Context
+					if b.Window != want || b.Capacity.Tokens != want || (b.Policy == contextcfg.Handoff) != (want > 0) {
+						t.Errorf("%s: window %d, capacity %d, policy %s, want %d tokens", model, b.Window, b.Capacity.Tokens, b.Policy, want)
+					}
+				}
+			})
+		}
 	}
 }
 

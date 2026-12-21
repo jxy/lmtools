@@ -316,6 +316,11 @@ For Responses, omit `-chat-completions`. Keep the key current with
 `alcfauth token -quiet` to avoid printing the token.
 [Clusters, proxy and background refresh](docs/alcf-inference.md)
 
+The federated API serves several clusters at one URL. Pass
+`https://inference-api.alcf.anl.gov/api/federated/v1` as `-provider-url`;
+`-list-models` then needs no `-models-url`.
+[Federated API](docs/alcf-inference.md#use-the-federated-api)
+
 ## Data locations
 
 `lmc` saves chats under `~/.lmc/sessions/` and logs under `~/.lmc/logs/`.

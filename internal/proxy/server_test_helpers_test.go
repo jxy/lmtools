@@ -25,7 +25,7 @@
 //
 //	Returns: *Server (minimal initialization)
 //	Features: Only config and mapper initialized
-//	Use for: Testing handleMessages errors, readResponseBody, parseArgoModels
+//	Use for: Testing handleMessages errors and readResponseBody
 //
 // # NewServer(config) - Production-like behavior (rarely needed in tests)
 //

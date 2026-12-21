@@ -24,19 +24,31 @@ type Item struct {
 	Metadata                   map[string]interface{}
 }
 
+// The ALCF federated catalog combines OpenAI and Anthropic fields with
+// vLLM's max_model_len. Other servers may use those extension names for
+// different types. Read optional extensions only when their types fit.
 type OpenAIModelsResponse struct {
 	Object string            `json:"object"`
 	Data   []OpenAIModelInfo `json:"data"`
+	// The federated list also includes these Anthropic fields.
+	HasMore any `json:"has_more"`
+	FirstID any `json:"first_id"`
+	LastID  any `json:"last_id"`
 }
 
 type OpenAIModelInfo struct {
-	ID      string `json:"id"`
-	Object  string `json:"object"`
-	Created int64  `json:"created"`
-	OwnedBy string `json:"owned_by"`
-	// OpenAI sends neither; the ALCF inference gateway sends both.
-	DisplayName  string                 `json:"display_name"`
-	Capabilities map[string]interface{} `json:"capabilities"`
+	ID              string                 `json:"id"`
+	Object          string                 `json:"object"`
+	Created         int64                  `json:"created"`
+	OwnedBy         string                 `json:"owned_by"`
+	DisplayName     string                 `json:"display_name"`
+	Capabilities    map[string]interface{} `json:"capabilities"`
+	Type            any                    `json:"type"`
+	CreatedAt       any                    `json:"created_at"`
+	MaxTokens       any                    `json:"max_tokens"`
+	MaxModelLen     any                    `json:"max_model_len"`
+	MaxInputTokens  any                    `json:"max_input_tokens"`
+	MaxOutputTokens any                    `json:"max_output_tokens"`
 }
 
 type ArgoModelsResponse struct {
@@ -81,6 +93,8 @@ type AnthropicModelsResponse struct {
 	FirstID string               `json:"first_id"`
 	HasMore bool                 `json:"has_more"`
 	LastID  string               `json:"last_id"`
+	// The federated list also includes OpenAI's object field.
+	Object any `json:"object,omitempty"`
 }
 
 type AnthropicModelInfo struct {
@@ -91,6 +105,12 @@ type AnthropicModelInfo struct {
 	MaxTokens      int64                  `json:"max_tokens"`
 	Type           string                 `json:"type"`
 	Capabilities   map[string]interface{} `json:"capabilities"`
+	// Omit absent extensions when the fixture tool combines Anthropic pages.
+	Object          any `json:"object,omitempty"`
+	Created         any `json:"created,omitempty"`
+	OwnedBy         any `json:"owned_by,omitempty"`
+	MaxModelLen     any `json:"max_model_len,omitempty"`
+	MaxOutputTokens any `json:"max_output_tokens,omitempty"`
 }
 
 type Projection struct {
@@ -177,30 +197,58 @@ func ParseOpenAI(data []byte) ([]Item, error) {
 
 	items := make([]Item, 0, len(response.Data))
 	for _, model := range response.Data {
-		object := model.Object
-		if object == "" {
-			object = "model"
+		// created_at is an RFC 3339 string in the federated list and Unix
+		// seconds in Azure OpenAI's.
+		created := model.Created
+		if created == 0 {
+			created = jsonInt(model.CreatedAt)
 		}
-		owner := model.OwnedBy
-		if owner == "" {
-			owner = constants.ProviderOpenAI
+		item := Item{
+			ID:              model.ID,
+			Object:          model.Object,
+			Created:         created,
+			CreatedAt:       jsonString(model.CreatedAt),
+			OwnedBy:         model.OwnedBy,
+			DisplayName:     model.DisplayName,
+			MaxInputTokens:  jsonInt(model.MaxInputTokens),
+			MaxOutputTokens: jsonInt(model.MaxTokens),
+			Capabilities:    model.Capabilities,
 		}
-		items = append(items, Item{
-			ID:           model.ID,
-			Object:       object,
-			Created:      model.Created,
-			OwnedBy:      owner,
-			DisplayName:  model.DisplayName,
-			Capabilities: cloneMap(model.Capabilities),
-		})
+		items = append(items, item.withDefaults(constants.ProviderOpenAI, model.MaxModelLen, model.MaxOutputTokens))
 	}
 	return items, nil
 }
 
+// Prefer max_input_tokens and max_tokens when present. vLLM supplies the
+// context as max_model_len and apiproxy names the output max_output_tokens.
+func (item Item) withDefaults(owner string, maxModelLen, maxOutputTokens any) Item {
+	item.Object = firstNonEmpty(item.Object, "model")
+	item.OwnedBy = firstNonEmpty(item.OwnedBy, owner)
+	if item.Created == 0 {
+		item.Created = unixFromRFC3339(item.CreatedAt)
+	}
+	if item.MaxInputTokens == 0 {
+		item.MaxInputTokens = jsonInt(maxModelLen)
+	}
+	if item.MaxOutputTokens == 0 {
+		item.MaxOutputTokens = jsonInt(maxOutputTokens)
+	}
+	if len(item.Capabilities) == 0 {
+		item.Capabilities = nil
+	}
+	return item
+}
+
 func ParseGoogle(data []byte) ([]Item, error) {
+	items, _, err := ParseGooglePage(data)
+	return items, err
+}
+
+// ParseGooglePage returns the models and the next pageToken, if any.
+func ParseGooglePage(data []byte) ([]Item, string, error) {
 	var response GoogleModelsResponse
 	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("parse Google models: %w", err)
+		return nil, "", fmt.Errorf("parse Google models: %w", err)
 	}
 
 	items := make([]Item, 0, len(response.Models))
@@ -216,17 +264,24 @@ func ParseGoogle(data []byte) ([]Item, error) {
 			Metadata:                   googleModelMetadata(model),
 		})
 	}
-	return items, nil
+	return items, response.NextPageToken, nil
 }
 
 func ParseAnthropic(data []byte) ([]Item, error) {
+	items, _, err := ParseAnthropicPage(data)
+	return items, err
+}
+
+// ParseAnthropicPage returns the models and the next after_id, if any.
+// A bare array has no cursor.
+func ParseAnthropicPage(data []byte) ([]Item, string, error) {
 	var response AnthropicModelsResponse
 	target := any(&response)
 	if IsBareList(data) {
 		target = &response.Data
 	}
 	if err := json.Unmarshal(data, target); err != nil {
-		return nil, fmt.Errorf("parse Anthropic models: %w", err)
+		return nil, "", fmt.Errorf("parse Anthropic models: %w", err)
 	}
 
 	models := response.Models
@@ -234,25 +289,28 @@ func ParseAnthropic(data []byte) ([]Item, error) {
 		models = response.Data
 	}
 	if len(models) == 0 {
-		return nil, fmt.Errorf("no models found in Anthropic response")
+		return nil, "", fmt.Errorf("no models found in Anthropic response")
 	}
 
 	items := make([]Item, 0, len(models))
 	for _, model := range models {
-		created := unixFromRFC3339(model.CreatedAt)
-		items = append(items, Item{
+		item := Item{
 			ID:              model.ID,
-			Object:          firstNonEmpty(model.Type, "model"),
-			Created:         created,
-			OwnedBy:         constants.ProviderAnthropic,
-			DisplayName:     model.DisplayName,
+			Object:          firstNonEmpty(model.Type, jsonString(model.Object)),
+			Created:         jsonInt(model.Created),
 			CreatedAt:       model.CreatedAt,
+			OwnedBy:         jsonString(model.OwnedBy),
+			DisplayName:     model.DisplayName,
 			MaxInputTokens:  model.MaxInputTokens,
 			MaxOutputTokens: model.MaxTokens,
-			Capabilities:    cloneMap(model.Capabilities),
-		})
+			Capabilities:    model.Capabilities,
+		}
+		items = append(items, item.withDefaults(constants.ProviderAnthropic, model.MaxModelLen, model.MaxOutputTokens))
 	}
-	return items, nil
+	if response.HasMore {
+		return items, response.LastID, nil
+	}
+	return items, "", nil
 }
 
 func Sort(items []Item) {
@@ -382,15 +440,4 @@ func addFloatMetadata(metadata map[string]interface{}, key string, value *float6
 	if value != nil {
 		metadata[key] = *value
 	}
-}
-
-func cloneMap(values map[string]interface{}) map[string]interface{} {
-	if len(values) == 0 {
-		return nil
-	}
-	cloned := make(map[string]interface{}, len(values))
-	for key, value := range values {
-		cloned[key] = value
-	}
-	return cloned
 }

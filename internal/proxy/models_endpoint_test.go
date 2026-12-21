@@ -1,12 +1,12 @@
 package proxy
 
 import (
-	"context"
 	"encoding/json"
 	"lmtools/internal/constants"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -103,8 +103,6 @@ func TestModelsEndpointErrorPropagation(t *testing.T) {
 
 // TestParseArgoModels tests the Argo models parsing function
 func TestParseArgoModels(t *testing.T) {
-	server := NewMinimalTestServer(t, &Config{})
-
 	tests := []struct {
 		name           string
 		input          string
@@ -183,7 +181,7 @@ func TestParseArgoModels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			models, err := server.parseArgoModels([]byte(tt.input))
+			models, _, err := parseArgoModels(t.Context(), []byte(tt.input))
 
 			if tt.expectError {
 				if err == nil {
@@ -225,8 +223,6 @@ func TestParseArgoModels(t *testing.T) {
 
 // TestParseOpenAIModels tests the OpenAI models parsing function
 func TestParseOpenAIModels(t *testing.T) {
-	server := NewMinimalTestServer(t, &Config{})
-
 	tests := []struct {
 		name          string
 		input         string
@@ -262,7 +258,7 @@ func TestParseOpenAIModels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			models, err := server.parseOpenAIModels([]byte(tt.input))
+			models, _, err := parseOpenAIModels(t.Context(), []byte(tt.input))
 
 			if tt.expectError {
 				if err == nil {
@@ -294,8 +290,6 @@ func TestParseOpenAIModels(t *testing.T) {
 
 // TestParseGoogleModels tests the Google models parsing function
 func TestParseGoogleModels(t *testing.T) {
-	server := NewMinimalTestServer(t, &Config{})
-
 	tests := []struct {
 		name          string
 		input         string
@@ -341,7 +335,7 @@ func TestParseGoogleModels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			models, err := server.parseGoogleModels([]byte(tt.input))
+			models, _, err := parseGoogleModels(t.Context(), []byte(tt.input))
 
 			if tt.expectError {
 				if err == nil {
@@ -376,8 +370,6 @@ func TestParseGoogleModels(t *testing.T) {
 
 // TestParseAnthropicModels tests the Anthropic models parsing function
 func TestParseAnthropicModels(t *testing.T) {
-	server := NewMinimalTestServer(t, &Config{})
-
 	tests := []struct {
 		name          string
 		input         string
@@ -427,7 +419,7 @@ func TestParseAnthropicModels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			models, err := server.parseAnthropicModels([]byte(tt.input))
+			models, _, err := parseAnthropicModels(t.Context(), []byte(tt.input))
 
 			if tt.expectError {
 				if err == nil {
@@ -623,6 +615,42 @@ func TestModelsEndpointMalformedResponse(t *testing.T) {
 				if w.Code != http.StatusOK {
 					t.Errorf("Expected success but got status %d", w.Code)
 				}
+				var response struct {
+					Data []ModelItem `json:"data"`
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Data == nil || len(response.Data) != 0 {
+					t.Errorf("want an empty data array, got %s: %v", w.Body.String(), err)
+				}
+			}
+		})
+	}
+}
+
+func TestModelsEndpointRejectsRepeatedModelCursors(t *testing.T) {
+	for _, tc := range []struct{ provider, cursor, body string }{
+		{"anthropic", "after_id", `{"data":[{"id":"m"}],"has_more":true,"last_id":"m"}`},
+		{"google", "pageToken", `{"models":[{"name":"models/m"}],"nextPageToken":"m"}`},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			var requests atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				page := requests.Add(1)
+				query := r.URL.Query()
+				if query.Get("view") != "full" || (page == 1 && query.Has(tc.cursor)) || (page == 2 && query.Get(tc.cursor) != "m") {
+					t.Errorf("page %d: unexpected query %q", page, r.URL.RawQuery)
+				}
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer upstream.Close()
+			handler, cleanup := NewTestServer(t, &Config{
+				Provider: tc.provider, ProviderURL: upstream.URL,
+				ModelsURL: upstream.URL + "/models?view=full", MaxRequestBodySize: fixtureMaxBodySize,
+			})
+			defer cleanup()
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+			if requests.Load() != 2 || w.Code != http.StatusInternalServerError {
+				t.Fatalf("%d requests, status %d: %s", requests.Load(), w.Code, w.Body.String())
 			}
 		})
 	}
@@ -808,10 +836,8 @@ func TestModelsEndpointFetchesGooglePagination(t *testing.T) {
 }
 
 func TestModelsEndpointWarnsOnUnknownModelFields(t *testing.T) {
-	server := NewMinimalTestServer(t, &Config{})
-
 	logs := captureWarnLogs(t, func() {
-		_, err := server.parseGoogleModelsForProvider(context.Background(), []byte(`{
+		_, _, err := parseGoogleModels(t.Context(), []byte(`{
 			"models": [{
 				"name": "models/gemini-test",
 				"displayName": "Gemini Test",
@@ -820,7 +846,7 @@ func TestModelsEndpointWarnsOnUnknownModelFields(t *testing.T) {
 			"newTopLevel": true
 		}`))
 		if err != nil {
-			t.Fatalf("parseGoogleModelsForProvider() error = %v", err)
+			t.Fatalf("parseGoogleModels() error = %v", err)
 		}
 	})
 

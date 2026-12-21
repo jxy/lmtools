@@ -33,6 +33,11 @@ streamed requests follow the same rule.
 | `GET`, `POST` | `/v1/conversations/{id}/items` | List or add items. |
 | `GET`, `DELETE` | `/v1/conversations/{id}/items/{item_id}` | Fetch or delete an item. |
 
+Each entry in `GET /v1/models` can include `max_input_tokens` for the
+context size and `max_output_tokens` for the output limit. The proxy
+collects Anthropic and Google pages. For OpenAI and Argo it requests
+the configured model list URL once.
+
 ## Canonical Internal Request Fields
 
 `TypedRequest` carries these fields between provider formats.

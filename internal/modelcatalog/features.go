@@ -3,6 +3,7 @@ package modelcatalog
 import (
 	"fmt"
 	"lmtools/internal/core"
+	"math"
 	"sort"
 	"strings"
 )
@@ -28,7 +29,9 @@ type Features struct {
 // Describe reads an item's features. Anthropic reports capabilities as
 // {"name": {"supported": bool}}; the ALCF gateway as context_window_tokens,
 // input_modalities, reasoning, tool_calling, and api_protocols; Google as
-// token limits and a thinking flag.
+// token limits and a thinking flag. The gateway's federated list has the
+// context size in max_model_len, which the parsers read into MaxInputTokens,
+// and no context_window_tokens; its max_tokens repeats that size.
 func Describe(item Item) Features {
 	f := Features{ContextTokens: item.MaxInputTokens, OutputTokens: item.MaxOutputTokens}
 	caps := item.Capabilities
@@ -159,8 +162,13 @@ func jsonStrings(value interface{}) []string {
 	return out
 }
 
-func jsonInt(value interface{}) int64 {
-	if n, ok := value.(float64); ok && n > 0 {
+func jsonString(value any) string {
+	s, _ := value.(string)
+	return s
+}
+
+func jsonInt(value any) int64 {
+	if n, ok := value.(float64); ok && n > 0 && n < 1<<63 && n == math.Trunc(n) {
 		return int64(n)
 	}
 	return 0

@@ -982,7 +982,8 @@ func buildListModelsRequest(cfg config.Config) (*http.Request, error) {
 }
 
 // displayModels lists the models, each followed by the features the
-// provider describes, when it describes any.
+// provider describes, when it describes any. A display name is shown when it
+// differs from the ID; the ALCF federated list repeats the ID for most models.
 func displayModels(w io.Writer, provider string, items []modelcatalog.Item) {
 	modelcatalog.Sort(items)
 
@@ -993,7 +994,7 @@ func displayModels(w io.Writer, provider string, items []modelcatalog.Item) {
 
 	fmt.Fprintf(w, "Available %s models:\n", name)
 	for _, model := range items {
-		if model.DisplayName != "" {
+		if model.DisplayName != "" && model.DisplayName != model.ID {
 			fmt.Fprintf(w, "  %s (%s)\n", model.ID, model.DisplayName)
 		} else {
 			fmt.Fprintf(w, "  %s\n", model.ID)

@@ -39,3 +39,48 @@ func TestDisplayModelsShowsDescribedFeatures(t *testing.T) {
 		t.Fatalf("undescribed model:\n%s", out.String())
 	}
 }
+
+func federatedModelList(t *testing.T) []byte {
+	t.Helper()
+	suite, err := apifixtures.LoadSuite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := apifixtures.ReadCaseFile(suite.Root, "response-openai-vllm-reasoning", "captures/alcf-federated-models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// The ALCF federated list has the context size in max_model_len, repeated as
+// max_tokens, and repeats the ID as the display name of most models, which
+// is then shown once.
+func TestDisplayModelsShowsTheFederatedList(t *testing.T) {
+	data := federatedModelList(t)
+	for provider, name := range map[string]string{"openai": "OpenAI", "anthropic": "Anthropic"} {
+		items, err := modelcatalog.Parse(provider, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []modelcatalog.Item
+		for _, item := range items {
+			switch item.ID {
+			case "ergo", "openai/gpt-oss-120b", "google/embeddinggemma-300m":
+				shown = append(shown, item)
+			}
+		}
+		var out bytes.Buffer
+		displayModels(&out, provider, shown)
+		want := "Available " + name + " models:\n" +
+			"  ergo (Ergo MXFP4)\n" +
+			"    context 1048576 tokens; output 1048576 tokens; input text; thinking; tools; APIs chat_completions, responses, messages\n" +
+			"  google/embeddinggemma-300m\n" +
+			"    APIs embeddings\n" +
+			"  openai/gpt-oss-120b\n" +
+			"    context 131072 tokens; output 131072 tokens; input text; thinking; effort low, medium, high (default medium); tools; APIs chat_completions, messages, responses\n"
+		if out.String() != want {
+			t.Fatalf("%s output:\n%s\nwant:\n%s", provider, out.String(), want)
+		}
+	}
+}

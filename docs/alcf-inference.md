@@ -46,6 +46,41 @@ Responses requests to the gateway. If you need response retrieval or
 `-chat-completions` to convert those requests and keep the state in the
 proxy's sessions directory. [Responses compatibility](../README.md#responses-api-compatibility)
 
+## Use the federated API
+
+The federated API serves models from several clusters at one URL and routes
+each request by its model ID. Its model list is at `/models` under the same
+URL, so `-models-url` is unnecessary.
+
+```sh
+api=https://inference-api.alcf.anl.gov/api/federated/v1
+key="$HOME/.lmc/alcf/inference.key"
+lmc -provider openai -api-key-file "$key" -provider-url "$api" -list-models
+```
+
+The list shows the context size, supported inputs and APIs for each chat
+model. Reasoning effort levels appear when the model advertises them.
+The catalog also includes models for embeddings, Triton and other APIs.
+
+The following command uses the Responses API. Choose a model whose
+`APIs` line includes `responses`.
+
+```sh
+printf 'Enter the model ID from the list > '
+read -r model
+echo "Explain PKCE." | lmc -provider openai -api-key-file "$key" \
+  -provider-url "$api" -model "$model"
+```
+
+For a model that advertises `chat_completions`, add `-chat-completions`
+to use that API. To run the proxy, choose one of these commands.
+
+```sh
+apiproxy -provider openai -api-key-file "$key" -provider-url "$api"
+apiproxy -provider anthropic -anthropic-bearer -api-key-file "$key" \
+  -provider-url "$api"
+```
+
 ## Keep the key current
 
 Run `alcfauth token -quiet` to ensure the key file contains a valid token

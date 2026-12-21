@@ -28,11 +28,20 @@ func parseCapture(t *testing.T, provider, caseID, file string) map[string]Item {
 
 func TestDescribeReadsWhatEachProviderReports(t *testing.T) {
 	const minerva = "context 1048576 tokens; input text, image; thinking; effort none, minimal, low, medium, high, xhigh, max (default high); tools; APIs chat_completions, responses, messages"
+	// The federated list has the context size in max_model_len and repeats
+	// it as max_tokens, its output limit.
+	const federated = "context 1048576 tokens; output 1048576 tokens; input text, image; thinking; effort none, minimal, low, medium, high, xhigh, max (default high); tools; APIs chat_completions, responses, messages"
 	for _, tt := range []struct {
 		name, provider, caseID, file, model, want string
 	}{
 		{"ALCF gateway as openai", "openai", "response-openai-vllm-reasoning", "minerva-models.json", "inkling-bf16", minerva},
 		{"ALCF gateway as anthropic", "anthropic", "response-openai-vllm-reasoning", "minerva-models.json", "inkling-bf16", minerva},
+		{"ALCF federated list as openai", "openai", "response-openai-vllm-reasoning", federatedCapture, "inkling-2-small", federated},
+		{"ALCF federated list as anthropic", "anthropic", "response-openai-vllm-reasoning", federatedCapture, "inkling-2-small", federated},
+		{
+			"ALCF federated list, no reasoning", "openai", "response-openai-vllm-reasoning", federatedCapture, "meta-llama/Llama-3.3-70B-Instruct",
+			"context 32768 tokens; output 32768 tokens; input text; tools; APIs chat_completions, messages, responses",
+		},
 		{
 			"ALCF gateway, text only", "openai", "response-openai-vllm-reasoning", "minerva-models.json", "beam-1.0-bf16",
 			"context 1048576 tokens; input text; thinking; effort minimal, low, medium, high, xhigh, max (default max); tools; APIs chat_completions, responses, messages",
